@@ -14,9 +14,19 @@ described below:
   public eICU demo stay.
 
 No forecast reaches the drug engine, and the stream never reads the drug ranking.
-On request, the engine reads three *measured* values of the monitored patient
-(heart rate, SpO₂, potassium) in place of the case's own, and the result lists
-each with its source observation. There are tests for both.
+On request, the engine reads five *measured* values of the monitored patient
+(heart rate, SpO₂, potassium, glucose, creatinine) in place of the case's own,
+plus the creatinine values of the last 7 days for the KDIGO acute kidney injury
+criteria, and the result lists each with its source observation. There are
+tests for both.
+
+The engine names the patient's body state on the same body structure the
+forecast API uses (`oslian_body.organ_schema` in `../body/`): each measured value
+outside a standard limit is a finding on a variable and the organ that owns it.
+A label entry may list the measured variables it says the drug moves
+(`measured_effects`, each quoting the label); when the patient's value is already
+out of range in that direction, the drug is at least *caution*. This reads the
+body structure only, never a forecast, a learned state or a model weight.
 
 ---
 

@@ -1,25 +1,66 @@
 """
-patient_profile.py — Patient layer.
+patient_profile.py — Patient layer: the patient's current body state.
 
-Renal function uses KDIGO GFR categories (G1-G5) and explicitly does NOT claim CKD
-from eGFR alone: CKD requires chronicity or a kidney-damage marker. eGFR 84 is G2
-(mildly decreased GFR), NOT an impaired patient. Dose adjustment is label-dependent
-and is only flagged for the safety gate when eGFR < 60 (or a damage marker is present).
+Body state is a list of *findings*: a measured variable outside a standard limit, named
+by the body structure the forecast API also uses (``oslian_body.organ_schema``), so each
+finding carries the organ that owns it. Nothing here forecasts, estimates a hidden state
+or sets a dose: a finding is a measured value read against an explicit limit.
 
-Vital/lab flags use standard reference thresholds (explicit constants) to raise
-caution flags only; nothing here sets a dose.
+Kidney function has two separate readings:
+  • eGFR uses KDIGO GFR categories (G1-G5) and does NOT claim CKD from eGFR alone: CKD
+    requires chronicity or a kidney-damage marker. eGFR 84 is G2, not an impaired patient.
+  • Acute kidney injury uses the KDIGO 2012 serum creatinine criteria, which need a
+    change, so it is read only from two or more creatinine values (never from one).
+A renal dose review is flagged for the safety gate when eGFR < 60, a damage marker is
+present, or creatinine meets KDIGO AKI (an eGFR is not valid while creatinine is moving).
 """
 from __future__ import annotations
-import json
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-HYPOTENSION_SBP = 90      # mmHg
-TACHYCARDIA_HR  = 100     # bpm (resting)
-HYPOXIA_SPO2    = 92      # %
-HYPERKALEMIA_K  = 5.5     # mmol/L
+from oslian_body.organ_schema import organ_of
+
 RENAL_DOSE_REVIEW_EGFR = 60   # below this, renal dose adjustment may apply (label-dependent)
+
+
+@dataclass(frozen=True)
+class Limit:
+    """One standard limit: a case field read as an organ_schema variable."""
+    variable: str             # organ_schema variable the finding is about
+    group: str                # where the case keeps the value: "vitals" or "labs"
+    field: str                # its key there
+    direction: str            # "low" (value < limit) or "high" (value > limit)
+    limit: float
+    unit: str
+    flag: str
+    keywords: Tuple[str, ...]  # label words that refer to this finding
+
+
+# The case records systolic pressure; organ_schema's one arterial-pressure variable is the
+# mean (map). The finding is "arterial pressure low", measured as SBP, and its detail says so.
+LIMITS: Tuple[Limit, ...] = (
+    Limit("map", "vitals", "sbp", "low", 90, "mmHg", "hypotension",
+          ("hypotension", "hypotensive", "blood pressure", "shock", "syncope")),
+    Limit("heart_rate", "vitals", "heart_rate", "high", 100, "beats/min", "tachycardia",
+          ("tachycardia", "tachycardic", "arrhythmia", "heart rate", "palpitation")),
+    Limit("heart_rate", "vitals", "heart_rate", "low", 60, "beats/min", "bradycardia",
+          ("bradycardia",)),
+    Limit("o2sat", "vitals", "spo2", "low", 92, "%", "hypoxia",
+          ("hypoxia", "respiratory", "oxygen")),
+    Limit("potassium", "labs", "potassium", "high", 5.5, "mEq/L", "hyperkalemia",
+          ("hyperkalemia", "potassium")),
+    Limit("potassium", "labs", "potassium", "low", 3.5, "mEq/L", "hypokalemia",
+          ("hypokalemia",)),
+    Limit("glucose", "labs", "glucose", "high", 180, "mg/dL", "hyperglycemia",
+          ("hyperglycemia",)),
+    Limit("glucose", "labs", "glucose", "low", 70, "mg/dL", "hypoglycemia",
+          ("hypoglycemia",)),
+    Limit("magnesium", "labs", "magnesium", "low", 1.7, "mg/dL", "hypomagnesemia",
+          ("hypomagnesemia",)),
+)
+
+_FIELD_LABEL = {"sbp": "SBP", "heart_rate": "HR", "spo2": "SpO2", "potassium": "K+",
+                "glucose": "glucose", "magnesium": "Mg"}
 
 
 def classify_renal_function(egfr: Optional[float], has_kidney_damage_marker: bool = False) -> Dict[str, Any]:
@@ -39,6 +80,40 @@ def classify_renal_function(egfr: Optional[float], has_kidney_damage_marker: boo
             "dose_adjustment": "must be determined from drug label"}
 
 
+def kdigo_creatinine_stage(series: Sequence[Tuple[float, float]]) -> Dict[str, Any]:
+    """KDIGO 2012 AKI stage from serum creatinine alone (the urine-output criteria are not read).
+
+    ``series`` holds (hours before the latest value, mg/dL); the latest value has 0 hours.
+    The baseline is the lowest earlier value within 7 days, and the 48-hour rise is measured
+    from the lowest earlier value within 48 hours: the usual way to apply the criteria to
+    charted values when no pre-admission baseline is known.
+      stage 1: rise >= 0.3 mg/dL within 48 h, or >= 1.5x baseline
+      stage 2: >= 2.0x baseline
+      stage 3: >= 3.0x baseline, or a value >= 4.0 mg/dL that also meets stage 1
+    """
+    latest = [v for h, v in series if h == 0]
+    earlier_7d = [v for h, v in series if 0 < h <= 168]
+    if len(latest) != 1 or not earlier_7d:
+        return {"assessable": False, "stage": None,
+                "reason": "needs the latest creatinine and an earlier one within 7 days"}
+    current = latest[0]
+    baseline = min(earlier_7d)
+    earlier_48h = [v for h, v in series if 0 < h <= 48]
+    rise_48h = current - min(earlier_48h) if earlier_48h else None
+    ratio = current / baseline
+    stage1 = ratio >= 1.5 or (rise_48h is not None and rise_48h >= 0.3)
+    if ratio >= 3.0 or (current >= 4.0 and stage1):
+        stage = 3
+    elif ratio >= 2.0:
+        stage = 2
+    elif stage1:
+        stage = 1
+    else:
+        stage = 0
+    return {"assessable": True, "stage": stage, "current": current, "baseline_7d": baseline,
+            "ratio": round(ratio, 2), "rise_48h": None if rise_48h is None else round(rise_48h, 2)}
+
+
 @dataclass
 class PatientProfile:
     age: Optional[int] = None
@@ -54,10 +129,13 @@ class PatientProfile:
     symptoms: List[str] = field(default_factory=list)
     vitals: Dict[str, float] = field(default_factory=dict)
     labs: Dict[str, float] = field(default_factory=dict)
+    creatinine_series: List[Tuple[float, float]] = field(default_factory=list)  # (hours before latest, mg/dL)
     renal: Dict[str, Any] = field(default_factory=dict)
+    aki: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
         self.renal = classify_renal_function(self.egfr, self.has_kidney_damage_marker)
+        self.aki = kdigo_creatinine_stage(self.creatinine_series)
 
     def renal_label(self) -> str:
         if self.egfr is None:
@@ -67,28 +145,43 @@ class PatientProfile:
             else "CKD not established from available data"
         return f"eGFR {self.egfr:g} mL/min/1.73m² ({r['gfr_category']}; {ckd})"
 
+    def has_aki(self) -> bool:
+        return bool(self.aki.get("stage"))
+
     def renal_dose_review_needed(self) -> bool:
-        return self.egfr is not None and (self.egfr < RENAL_DOSE_REVIEW_EGFR or self.has_kidney_damage_marker)
+        return (self.egfr is not None and self.egfr < RENAL_DOSE_REVIEW_EGFR) \
+            or self.has_kidney_damage_marker or self.has_aki()
+
+    def findings(self) -> List[Dict[str, Any]]:
+        """Measured variables outside a standard limit, each with its organ_schema variable and organ."""
+        out = []
+        for lim in LIMITS:
+            value = (self.vitals if lim.group == "vitals" else self.labs).get(lim.field)
+            if value is None:
+                continue
+            outside = value < lim.limit if lim.direction == "low" else value > lim.limit
+            if outside:
+                sign = "<" if lim.direction == "low" else ">"
+                out.append({"flag": lim.flag, "variable": lim.variable, "organ": organ_of(lim.variable),
+                            "direction": lim.direction,
+                            "detail": f"{_FIELD_LABEL[lim.field]} {value:g} {sign} {lim.limit:g} {lim.unit}",
+                            "keywords": list(lim.keywords)})
+        if self.has_aki():
+            a = self.aki
+            out.append({"flag": "acute_kidney_injury", "variable": "creatinine", "organ": organ_of("creatinine"),
+                        "direction": "high",
+                        "detail": f"KDIGO stage {a['stage']}: creatinine {a['current']:g} mg/dL vs lowest "
+                                  f"{a['baseline_7d']:g} in 7 days (x{a['ratio']:g}"
+                                  + (f", +{a['rise_48h']:g} in 48 h)" if a["rise_48h"] is not None else ")"),
+                        "keywords": ["acute kidney injury"]})
+        return out
 
     def flags(self) -> List[Dict[str, Any]]:
-        out = []
-        sbp, hr, spo2 = self.vitals.get("sbp"), self.vitals.get("heart_rate"), self.vitals.get("spo2")
-        k = self.labs.get("potassium")
-        if sbp is not None and sbp < HYPOTENSION_SBP:
-            out.append({"flag": "hypotension", "detail": f"SBP {sbp:g} < {HYPOTENSION_SBP}",
-                        "keywords": ["hypotension", "hypotensive", "blood pressure", "shock", "syncope"]})
-        if hr is not None and hr > TACHYCARDIA_HR:
-            out.append({"flag": "tachycardia", "detail": f"HR {hr:g} > {TACHYCARDIA_HR}",
-                        "keywords": ["tachycardia", "tachycardic", "arrhythmia", "heart rate", "palpitation"]})
-        if spo2 is not None and spo2 < HYPOXIA_SPO2:
-            out.append({"flag": "hypoxia", "detail": f"SpO2 {spo2:g} < {HYPOXIA_SPO2}",
-                        "keywords": ["hypoxia", "respiratory", "oxygen"]})
-        if k is not None and k > HYPERKALEMIA_K:
-            out.append({"flag": "hyperkalemia", "detail": f"K+ {k:g} > {HYPERKALEMIA_K}",
-                        "keywords": ["hyperkalemia", "potassium"]})
+        out = self.findings()
         if self.renal_dose_review_needed():
             out.append({"flag": "renal_dose_review",
-                        "detail": f"{self.renal_label()} — renal dose review may apply",
+                        "detail": (f"{self.renal_label()}" + ("; creatinine meets KDIGO AKI" if self.has_aki() else "")
+                                   + " — renal dose review may apply"),
                         "keywords": ["renal", "kidney", "creatinine clearance", "nephro", "dialysis"]})
         if self.hepatic_status not in ("normal", None):
             out.append({"flag": "hepatic_impairment", "detail": self.hepatic_status,
@@ -104,21 +197,6 @@ class PatientProfile:
         if self.weight_kg is None: miss.append("weight_kg")
         if self.egfr is None: miss.append("eGFR")
         return miss
-
-    @classmethod
-    def from_json(cls, path: str) -> "PatientProfile":
-        d = json.loads(Path(path).read_text())
-        renal = d.get("renal", {})
-        return cls(age=d.get("age"), sex=d.get("sex"), weight_kg=d.get("weight_kg"),
-                   pregnancy=bool(d.get("pregnancy", False)),
-                   egfr=renal.get("egfr"),
-                   has_kidney_damage_marker=bool(renal.get("kidney_damage_marker", False)),
-                   hepatic_status=(d.get("hepatic", {}) or {}).get("status", "normal"),
-                   allergies=[a.lower() for a in d.get("allergies", [])],
-                   current_medications=[m.lower() for m in d.get("current_medications", [])],
-                   conditions=[c.lower() for c in d.get("conditions", [])],
-                   symptoms=[s.lower() for s in d.get("symptoms", [])],
-                   vitals=d.get("vitals", {}), labs=d.get("labs", {}))
 
 
 if __name__ == "__main__":

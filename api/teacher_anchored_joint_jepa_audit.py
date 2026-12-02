@@ -36,7 +36,7 @@ from osler_jepa.adjacent_hierarchy import (
     split_adjacent_training_epochs,
 )
 from osler_jepa.patient_split import selection_patients
-from osler_jepa.organ_schema import (
+from oslian_body.organ_schema import (
     canonical_organ_adjacency,
     canonical_target_organ_membership,
 )
@@ -3715,9 +3715,9 @@ def run(args):
             all_rows,
             batch_size=args.batch_size,
         )
-        membership = canonical_target_organ_membership(
-            target_names,
-            module_names,
+        membership = np.asarray(
+            canonical_target_organ_membership(target_names, module_names),
+            dtype=np.float32,
         )
         variants = {}
         for name in variant_names:

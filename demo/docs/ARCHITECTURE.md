@@ -2,8 +2,11 @@
 
 Oslian Demo is one Flask process with two blueprints, serving one static frontend
 tree. The blueprints share the app object and one read-only link: on request, the
-Medication Safety route reads three measured values of a monitored patient through
-`monitoring/measured.py` (heart rate, SpO₂, potassium; never a forecast). This document covers the
+Medication Safety route reads five measured values of a monitored patient, and the
+creatinine values of the last 7 days, through `monitoring/measured.py` (heart rate,
+SpO₂, potassium, glucose, creatinine; never a forecast). Both the engine and the
+forecast API name body variables and organs from one shared package,
+`../body/oslian_body/organ_schema.py`. This document covers the
 internals; [../README.md](../README.md) is the starting point.
 
 ## Composition

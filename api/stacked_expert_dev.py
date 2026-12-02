@@ -31,7 +31,7 @@ from osler_jepa.lockbox_guard import read_non_lockbox
 from osler_jepa.stacked_expert import feature_columns, fit_cell, group_importance, target_columns
 from site_adaptive_external_audit import frozen_dtaci_config, frozen_network_config, frozen_point_config
 from whole_body_joint_gate import _split_by_column
-from osler_jepa.organ_schema import assert_disjoint_contracts, canonical_organ_contracts
+from oslian_body.organ_schema import assert_disjoint_contracts, canonical_organ_contracts
 
 MIN_MODULES = 2
 

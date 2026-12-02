@@ -9,6 +9,14 @@ separate axes are returned:
 A patient-specific dose is allowed only when the label is loaded AND its dose rule
 is human_validated AND safety is not blocking. Raw label text is never auto-promoted
 to a recommendation.
+
+Besides matching label words, a label entry may list ``measured_effects``: variables of
+the shared body structure (``oslian_body.organ_schema``) the label says the drug moves,
+each with the label section and phrase that says so. When the patient's measured value
+of that variable is already outside its limit in the same direction, the decision is at
+least ``caution``. It is never escalated to ``avoid`` on this ground alone: a label may
+say the drug raises heart rate and still say never to withhold it (epinephrine in
+anaphylaxis), so severity stays with the label's own contraindication text.
 """
 from __future__ import annotations
 from typing import Any, Dict, List, Optional
@@ -78,6 +86,21 @@ def evaluate(patient: PatientProfile, entry: Optional[Dict[str, Any]],
             reasons.append({"type": "patient_factor", "decision": sev,
                             "message": f"{f['flag']} ({f['detail']}) is referenced in the label safety text",
                             "source": "FDA label \u2014 Contraindications/Warnings/Specific Populations"})
+    # Structured body-state rule: the label says the drug moves a measured variable, and this
+    # patient's value of that variable is already outside its limit in the same direction.
+    findings = patient.findings()
+    for effect in entry.get("measured_effects", []) or []:
+        for f in findings:
+            if f["variable"] == effect["variable"] and f["direction"] == effect["direction"]:
+                decision = _worst(decision, "caution")
+                arrow = "↓" if f["direction"] == "low" else "↑"
+                variable, organ = f["variable"].replace("_", " "), f["organ"].replace("_", " ")
+                section = effect["label_section"].replace("_", " ").capitalize()
+                reasons.append({"type": "body_state", "decision": "caution", "organ": f["organ"],
+                                "variable": f["variable"],
+                                "message": f"label: “{effect['label_phrase']}” — {variable} {arrow}; this patient's "
+                                           f"is already {f['direction']} ({f['detail']}; {organ})",
+                                "source": f"FDA label — {section}"})
     if patient.renal_dose_review_needed() and any(w in (specpop + warns + contra)
                                                   for w in ("renal", "creatinine clearance", "kidney", "dialysis")):
         decision = _worst(decision, "adjust")
