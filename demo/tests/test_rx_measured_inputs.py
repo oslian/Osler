@@ -48,15 +48,20 @@ class MeasuredInputTests(unittest.TestCase):
         self.assertFalse(measured["forecasts_used"])
         self.assertEqual(measured["as_of"], "2026-03-14T14:00:00.000Z")
         used = {item["field"]: item for item in measured["used"]}
-        self.assertEqual(set(used), {"heart_rate", "spo2", "potassium"})
+        self.assertEqual(set(used), {"heart_rate", "spo2", "potassium", "glucose", "creatinine"})
         self.assertEqual((used["heart_rate"]["value"], used["heart_rate"]["replaced_case_value"]), (89.0, 112))
         self.assertEqual(used["heart_rate"]["reference"], "Observation/syn-obs-heart_rate-h06/_history/1")
         self.assertEqual(used["potassium"]["replaced_case_value"], None)
         self.assertEqual(bundle["fields"]["vitals"], {"sbp": 88, "heart_rate": 89.0, "spo2": 94.0},
                          "the systolic pressure is the case's own: the stream has no systolic variable")
-        self.assertEqual(bundle["fields"]["labs"], {"potassium": 4.6})
+        self.assertEqual(bundle["fields"]["labs"], {"potassium": 4.6, "glucose": 200.0, "creatinine": 1.52})
+        self.assertEqual(bundle["fields"]["creatinine_series"], [[6.0, 1.51], [0.0, 1.52]],
+                         "every creatinine of the last 7 days, as hours before the latest")
+        self.assertEqual([s["reference"] for s in measured["creatinine_series"]],
+                         ["Observation/syn-obs-creatinine-h00/_history/1", "Observation/syn-obs-creatinine-h06/_history/1"])
+        self.assertEqual(bundle["result"]["patient"]["aki"]["stage"], 0, "1.51 -> 1.52 mg/dL is not KDIGO AKI")
         self.assertEqual(bundle["fields"]["egfr"], self.fields["egfr"], "kidney function is never taken from the stream")
-        self.assertIn("Measured values · 3 from the monitored patient", [step["title"] for step in bundle["trace"]])
+        self.assertIn("Measured values · 5 from the monitored patient", [step["title"] for step in bundle["trace"]])
 
     def test_a_measured_value_can_change_a_patient_flag(self):
         self.fields["vitals"] = {"heart_rate": 135}
@@ -79,8 +84,11 @@ class MeasuredInputTests(unittest.TestCase):
         finally:
             measured_module.MAX_AGE_HOURS = limit
         self.assertEqual({item["field"] for item in stale["used"]}, {"heart_rate", "spo2"})
-        self.assertEqual([(item["variable"], item["reason"]) for item in stale["not_used"]], [("potassium", "stale")])
-        self.assertNotIn("potassium", bundle["fields"]["labs"])
+        self.assertEqual([(item["variable"], item["reason"]) for item in stale["not_used"]],
+                         [("potassium", "stale"), ("glucose", "stale"), ("creatinine", "stale")])
+        self.assertEqual(stale["creatinine_series"], [], "no KDIGO reading when the latest creatinine is stale")
+        for lab in ("potassium", "glucose", "creatinine"):
+            self.assertNotIn(lab, bundle["fields"]["labs"])
 
     def test_an_unknown_patient_is_refused(self):
         self.assertEqual(self.analyze(stream_patient_id="nobody").status_code, 404)
@@ -93,11 +101,13 @@ class MeasuredInputTests(unittest.TestCase):
         import json
         final = [json.loads(line) for line in response.get_data(as_text=True).splitlines() if line][-1]
         self.assertEqual(final["type"], "final")
-        self.assertEqual(len(final["bundle"]["measured_inputs"]["used"]), 3)
+        self.assertEqual(len(final["bundle"]["measured_inputs"]["used"]), 5)
 
     def test_only_observed_variables_the_engine_already_reads_are_mapped(self):
         self.assertEqual(MEASURED_FIELDS, {"heart_rate": ("vitals", "heart_rate", "beats/min"),
-                                           "o2sat": ("vitals", "spo2", "%"), "potassium": ("labs", "potassium", "mEq/L")})
+                                           "o2sat": ("vitals", "spo2", "%"), "potassium": ("labs", "potassium", "mEq/L"),
+                                           "glucose": ("labs", "glucose", "mg/dL"),
+                                           "creatinine": ("labs", "creatinine", "mg/dL")})
         import inspect
         source = inspect.getsource(measured_module)
         for forbidden in ("forecast_point", "cells_for_run", "latest_completed_run", "ForecastRuntime"):

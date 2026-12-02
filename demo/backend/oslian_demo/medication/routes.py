@@ -4,8 +4,9 @@ Import a case (free text or form) -> the agent parses it and the symbolic engine
 ranks candidates -> a mind-map reasoning graph -> chat to ask why.
 
 A request may opt in to a monitored patient's measured values (``stream_patient_id``):
-the latest recent heart rate, SpO2 and potassium replace the case's own, with their
-provenance in the bundle. Observations only; a forecast never reaches the engine.
+the latest recent heart rate, SpO2, potassium, glucose and creatinine replace the
+case's own, and the creatinine values of the last 7 days feed the KDIGO AKI reading,
+with their provenance in the bundle. Observations only; a forecast never reaches the engine.
 
 The ranking is produced by ``engine.reasoning_engine`` and is fully
 deterministic. The LLM only parses free text and explains a result that is

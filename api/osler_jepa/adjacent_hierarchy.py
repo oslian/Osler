@@ -20,7 +20,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from osler_jepa.organ_schema import canonical_organ_adjacency
+from oslian_body.organ_schema import canonical_organ_adjacency
 from osler_jepa.patient_state import PatientStateAdapter
 
 

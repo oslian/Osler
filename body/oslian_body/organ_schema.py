@@ -4,13 +4,16 @@ System nodes describe physiological functions such as perfusion, acid-base
 control, and coagulation. Organ nodes describe anatomical structures such as
 the heart, lungs, kidneys, and liver. The two taxonomies are intentionally
 separate and communicate through an explicit many-to-many interface.
+
+This is the one copy the forecast API (``api/``) and the Medication Safety
+engine (``demo/``) both read. It has no dependencies, so the demo stays
+installable without the research stack. ``osler/osler_jepa/organ_schema.py``
+is the copy the v10 and v11 lockboxes froze by SHA-256 and is left as it was.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
-
-import numpy as np
 
 
 CANONICAL_SYSTEM_VARIABLES: dict[str, tuple[str, ...]] = {
@@ -158,6 +161,12 @@ CANONICAL_ORGAN_COUPLINGS: tuple[tuple[str, str], ...] = (
     ("bone_marrow", "spleen"),
 )
 
+_VARIABLE_OWNER: dict[str, str] = {
+    variable: organ
+    for organ, variables in CANONICAL_ORGAN_VARIABLES.items()
+    for variable in variables
+}
+
 
 def canonical_organ_adjacency(
     organ_names: Iterable[str],
@@ -193,8 +202,12 @@ def canonical_organ_contracts(
 def canonical_target_organ_membership(
     target_names: Iterable[str],
     organ_names: Iterable[str],
-) -> np.ndarray:
-    """Map functional target cells to anatomical organs without label copying."""
+) -> tuple[tuple[float, ...], ...]:
+    """Map functional target cells to anatomical organs without label copying.
+
+    Rows follow ``target_names`` and columns ``organ_names``; callers that need
+    an array wrap the result (``np.asarray(..., dtype=np.float32)``).
+    """
 
     targets = tuple(str(value) for value in target_names)
     organs = tuple(str(value) for value in organ_names)
@@ -204,22 +217,24 @@ def canonical_target_organ_membership(
         for variable in variables:
             variable_systems.setdefault(variable, []).append(system)
 
-    membership = np.zeros((len(targets), len(organs)), dtype=np.float32)
-    direct_owner = {
-        variable: organ
-        for organ, variables in CANONICAL_ORGAN_VARIABLES.items()
-        for variable in variables
-    }
+    membership = [[0.0 for _ in organs] for _ in targets]
     for target_index, target in enumerate(targets):
+        row = membership[target_index]
         for system in variable_systems.get(target, ()):  # usually one system
             for organ in CANONICAL_SYSTEM_TO_ORGANS[system]:
                 if organ in organ_index:
-                    membership[target_index, organ_index[organ]] = 1.0
-        if not membership[target_index].any():
-            owner = direct_owner.get(target)
+                    row[organ_index[organ]] = 1.0
+        if not any(row):
+            owner = _VARIABLE_OWNER.get(target)
             if owner is not None and owner in organ_index:
-                membership[target_index, organ_index[owner]] = 1.0
-    return membership
+                row[organ_index[owner]] = 1.0
+    return tuple(tuple(row) for row in membership)
+
+
+def organ_of(variable: str) -> str:
+    """The one anatomical organ that owns an observed variable; KeyError for a variable outside the schema."""
+
+    return _VARIABLE_OWNER[variable]
 
 
 def assert_disjoint_contracts(

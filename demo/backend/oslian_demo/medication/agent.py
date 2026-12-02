@@ -50,6 +50,8 @@ def apply_measured(fields: Dict, measured: Optional[Dict]) -> Dict:
         item["replaced_case_value"] = group.get(item["field"])
         group[item["field"]] = item["value"]
         out[item["group"]] = group
+    if measured.get("creatinine_series"):
+        out["creatinine_series"] = [[s["hours_before_latest"], s["value"]] for s in measured["creatinine_series"]]
     return out
 
 
@@ -65,7 +67,8 @@ def build_patient(d: Dict) -> PatientProfile:
         conditions=[c.lower() for c in d.get("conditions", [])],
         symptoms=[s.lower() for s in d.get("symptoms", [])],
         vitals={k: float(v) for k, v in vit.items() if v is not None},
-        labs={k: float(v) for k, v in labs.items() if v is not None})
+        labs={k: float(v) for k, v in labs.items() if v is not None},
+        creatinine_series=[(float(h), float(v)) for h, v in d.get("creatinine_series") or []])
 
 
 def analyze_stream(fields: Dict, drugs_pkpd: Dict, clinical: Dict,

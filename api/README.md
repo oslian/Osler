@@ -11,6 +11,7 @@ A self-contained copy of the forecast API with the code, registry and model file
 | `adaptive_replication_registry_20261102.json` | The replication registry (which cell is replicated, candidate or not promoted). |
 | `adaptive_cell_weights_20261102/`, `m_weights_20261108/` | Model files, each with a manifest of SHA-256 checksums. |
 | everything else | The research modules and configuration files the API imports, at their original relative paths. |
+| `../body/` (not in this folder) | `oslian_body.organ_schema`, the body structure shared with `demo/`; `requirements.txt` installs it with `-e ../body`. The lockbox-frozen copy in `osler/` is unchanged. |
 
 ## Why this is a separate folder
 

@@ -167,7 +167,10 @@ def recommend(patient: PatientProfile, target: Union[Dict, List[Dict]], indicati
         "indication": indication,
         "patient": {"age": patient.age, "renal_label": patient.renal_label(),
                     "renal": patient.renal, "allergies": patient.allergies,
-                    "meds": patient.current_medications, "flags": [f["flag"] for f in patient.flags()]},
+                    "meds": patient.current_medications, "flags": [f["flag"] for f in patient.flags()],
+                    "body_state": [{k: f[k] for k in ("organ", "variable", "direction", "detail")}
+                                   for f in patient.findings()],
+                    "aki": patient.aki},
         "candidates": results,
         "_disclaimer": ("DECISION SUPPORT ONLY. Doses are label-extracted and require human validation "
                         "before any patient-specific recommendation. FAERS data is signal, not causation. "

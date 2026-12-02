@@ -51,7 +51,7 @@ def _event_module_variable_contracts(
         STATE_VARS as RESPIRATORY_STATE_VARS,
     )
     from eicu_sepsis_transition_extract import STATE_VARS as SEPSIS_STATE_VARS
-    from osler_jepa.organ_schema import (
+    from oslian_body.organ_schema import (
         assert_disjoint_contracts,
         canonical_organ_contracts,
     )
