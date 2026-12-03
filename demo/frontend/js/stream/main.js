@@ -446,6 +446,10 @@ window.OslianStream = {
     }
     return booted;
   },
+  /** Open Monitoring at one organ (the body on Home links here). */
+  showOrgan(organId) {
+    return this.open().then(() => { if (S.anatomy && S.anatomy.organs.some((o) => o.id === organId)) selectOrgan(organId); });
+  },
   state: S,
   // the built figure, so a QA driver can read organ state without scraping the DOM
   get anatomy() { return anatomyBuilt; },

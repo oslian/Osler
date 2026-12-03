@@ -116,6 +116,7 @@ export function buildAnatomy(host, organs, onSelect, options = {}) {
     .then(({ createScene }) => createScene(stage, {
       onPick: (organId) => { if (organId) onSelect(organId); },
       onHover: (organId, x, y) => showPill(organId, x, y),
+      onView: () => showPill(null),
     }))
     .then((built) => {
       if (!root.isConnected) { built.destroy(); return; }

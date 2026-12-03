@@ -190,8 +190,10 @@ on purpose, in code, in copy and in tests:
 `store.js`, with `organAttentionMap()` and `organsByAttention()` over it. It
 aggregates an organ's indicators into a state — `abnormal` (a current result
 outside a supplied range), else `projected`, else `new`, else `observed`, else
-`none` — plus the counts and the indicator ids behind it. The organ rail sorts
-by that state and says which indicators put the organ there; the 3D figure colours
+`none` — plus the counts and the indicator ids behind it. The organ rail lists
+only the organs that are `abnormal` or `projected`, in that order, says which
+indicators put each one there, and folds the rest under one disclosure: on
+Anatomy the 3D body itself is the navigator, in the large sticky column. The 3D figure colours
 the organ by it (deep red, amber, the teal pulse), and a selected organ keeps the
 state it has because selection is a separate glow drawn on top; the organ workspace
 orders its indicators by it; the printed anatomy overview reads the frozen copy

@@ -138,14 +138,13 @@ export function renderCommandBar() {
     <div class="cmd-transport">
       <div class="transport">
         ${s.status === 'running'
-          ? '<button class="btn sm primary" type="button" data-act="pause">❚❚ Pause</button>'
-          : `<button class="btn sm primary" type="button" data-act="start"${s.status === 'completed' ? ' disabled' : ''}>▶ ${s.status === 'paused' ? 'Resume' : 'Play'}</button>`}
-        ${playback.step === false ? '' : `<button class="btn sm" type="button" data-act="step"${s.status === 'completed' || (s.remaining_events || 0) === 0 ? ' disabled' : ''}>${esc(src.step_label || 'Next event')} ▸</button>`}
-        <button class="btn sm" type="button" data-act="reset">Reset</button>
-        ${speedGroup}
+          ? '<button class="btn sm primary" type="button" data-act="pause">Pause</button>'
+          : `<button class="btn sm primary" type="button" data-act="start"${s.status === 'completed' ? ' disabled' : ''}>${s.status === 'paused' ? 'Resume' : 'Play'}</button>`}
+        ${playback.step === false ? '' : `<button class="btn sm" type="button" data-act="step"${s.status === 'completed' || (s.remaining_events || 0) === 0 ? ' disabled' : ''}>${esc(src.step_label || 'Next event')}</button>`}
       </div>
     </div>
     <div class="cmd-sub">${more('stream', 'Stream details', `
+      <div class="cmd-sub-row"><button class="btn sm" type="button" data-act="reset">Reset</button>${speedGroup}</div>
       <div class="cmd-clocks cmd-clocks-more" aria-label="More clocks">${clocks.slice(1).join('')}</div>
       <div class="cmd-sub-row"><span class="cmd-runtime"><span class="mono">oslian/Osler api ${esc((rt.model_commit || '').slice(0, 7) || '—')}</span> ${runtimeTag} ${output}</span><span class="cmd-context">${context}</span><span class="cmd-bounded">${esc(bounded)}</span></div>
       <div class="queue">epoch ${esc(s.epoch ?? '—')} · session <span class="mono">${esc((s.session_id || '').slice(0, 8))}</span> · SSE ${esc(conn)}</div>
@@ -251,8 +250,10 @@ export function renderRail() {
     const ordered = organsByAttention(rows);
     const needing = ordered.filter((o) => o.attention.abnormal).length;
     head.innerHTML = `<h2 class="h-sec">Anatomy</h2><span class="meta">${S.metric ? esc(summary[S.selectedOrgan] ? summary[S.selectedOrgan].label : '')
-      : (needing ? `${needing} organ${needing === 1 ? '' : 's'} with a result outside its supplied range, first` : 'anatomical organs only · no result is outside a supplied range')}</span>`;
-    list.innerHTML = ordered.map(({ organ: o, attention: a }) => {
+      : (needing ? `${needing} organ${needing === 1 ? '' : 's'} with a result outside its supplied range, first` : 'anatomical organs only · no result is outside a supplied range')}</span>`
+      + (S.metric ? '' : `<div class="tone-key" aria-hidden="true"><span><i class="danger"></i>Result outside its range</span>`
+        + '<span><i class="amber"></i>Forecast leaving its range</span><span><i class="teal"></i>New value</span></div>');
+    const item = ({ organ: o, attention: a }) => {
       const s = summary[o.id];
       const noArt = s.noAsset ? ' <span class="noart" title="no detailed vector asset exists for this organ; its events are still recorded">no visual asset</span>' : '';
       // what put this organ at the top, in the indicator list's own words
@@ -269,13 +270,19 @@ export function renderRail() {
         class="organ-row ${s.signals ? 'has' : 'dim'}" data-attention="${esc(a.state)}"><i></i>
         <span class="t">${esc(o.label)}${a.abnormal ? '<b class="needs">Needs attention</b>' : ''}${!a.abnormal && a.fresh ? ' <span class="new">● new</span>' : ''}${noArt}</span>
         ${line}${why}</button></li>`;
-    }).join('');
+    };
+    // the body is the navigator; the list names only what needs a look, and folds the rest
+    const flagged = ordered.filter(({ attention: a }) => a.abnormal || a.projected);
+    const rest = ordered.filter(({ attention: a }) => !(a.abnormal || a.projected));
+    list.innerHTML = flagged.map(item).join('') + (rest.length
+      ? `<li class="rail-rest">${more('organs', `${flagged.length ? 'Other' : 'All'} ${rest.length} organs`, `<ol class="rail-list">${rest.map(item).join('')}</ol>`)}</li>`
+      : '');
   } else if (S.view === 'functions') {
     head.innerHTML = `<h2 class="h-sec">Clinical functions</h2><span class="meta">${S.metric ? '' : '11 clinical-function groups · demo-approved primary/related split v1'}</span>`;
     list.innerHTML = S.functions ? S.functions.groups.map((g) => {
       const s = functionSummary(g);
       const pct = s.mapped ? Math.round((s.observed / s.mapped) * 100) : 0;
-      return `<li><button type="button" data-act="select-function" data-function="${esc(g.id)}" aria-pressed="${S.selectedFunction === g.id}" class="fn ${s.observed ? 'has' : 'dim'}"><span class="t">${esc(g.label)}${s.fresh ? ' <span class="new">● new</span>' : ''}</span><span class="n">${s.observed}/${s.mapped} · ${s.cells ? s.cells + ' cells' : 'no cell'}</span><span class="bar"><i style="width:${pct}%"></i></span></button></li>`;
+      return `<li><button type="button" data-act="select-function" data-function="${esc(g.id)}" aria-pressed="${S.selectedFunction === g.id}" class="fn ${s.observed ? 'has' : 'dim'}"><span class="t">${esc(g.label)}${s.fresh ? ' <span class="new">● new</span>' : ''}</span><span class="n">${s.observed}/${s.mapped} · ${s.cells ? s.cells + ' cells' : 'no cell'}</span><span class="bar"><i style="transform:scaleX(${pct / 100})"></i></span></button></li>`;
     }).join('') : '';
   } else if (S.view === 'ward') {
     renderWardRail(head, list);
@@ -309,7 +316,6 @@ function signalTile(v, opts = {}) {
   const maxAge = S.capabilities ? S.capabilities.forward_fill_max_age_hours : 6;
   const stale = age !== null && age > maxAge;
   const fresh = (S.freshVariables[v] || 0) > Date.now() - 900 && !S.anchor;
-  const series = currentSeries()[v] || [];
   // the same flag, the same words and the same deep red as the indicator list
   const key = row ? flagOf(row) : 'unsupplied';
   const flag = FLAG[key];
@@ -324,8 +330,6 @@ function signalTile(v, opts = {}) {
     <div class="v">${esc(fmtNum(state.value))}<small>${esc(state.unit)}</small></div>
     ${flagLine}
     <div class="d">${esc(fmtClinical(state.effective_time))} · age <span class="${stale ? 'stale' : ''}">${esc(fmtAge(age))}${stale ? ' · beyond ' + maxAge + ' h forward-fill' : ''}</span> · ${esc(state.count)} obs</div>
-    <div class="spark-label">${OBSERVED_HISTORY}</div>
-    ${sparkline(series.map((p) => ({ value: p.value })), 240, 44)}
     <div class="fc">${fcText}</div>
     <span class="open">Open chart →</span>
   </button>`;
@@ -387,13 +391,15 @@ export function renderWorkspace() {
     ? `<button class="disc" type="button" data-act="toggle-secondary" aria-expanded="${S.showSecondary}">${S.showSecondary ? 'Hide' : 'Show'} ${spec.secondary.length} more mapped signal${spec.secondary.length === 1 ? '' : 's'} ${S.showSecondary ? '⌃' : '⌄'}</button>${S.showSecondary ? `<div class="rows">${variablesByAttention(spec.secondary, rows).map((v) => signalRow(v, rows)).join('')}</div>` : ''}`
     : '';
   host.innerHTML = `
-    <div class="ws-h"><h2>${esc(spec.label)}</h2><span class="sub">${observed} of ${spec.primary.length + spec.secondary.length + spec.related.length} mapped signals observed · ${cells ? cells + ' forecast cell' + (cells === 1 ? '' : 's') : 'observations only · no runtime cell'}${S.anchor ? ' · frozen at historical anchor' : ''}${spec.module ? ` · module <span class="mono">${esc(spec.module)}</span>` : ''}</span><span class="fn">${links}</span></div>
+    <div class="ws-h"><h2>${esc(spec.label)}</h2><span class="sub">${observed} of ${spec.primary.length + spec.secondary.length + spec.related.length} mapped signals observed · ${cells ? cells + ' forecast cell' + (cells === 1 ? '' : 's') : 'observations only · no runtime cell'}${S.anchor ? ' · frozen at historical anchor' : ''}</span></div>
     <div class="sec">Primary indicators${spec.primaryFunction ? ` · <span class="soft">${esc(spec.primaryFunction.label)}</span>` : ''}</div>
     ${spec.primary.length ? `<div class="tiles">${variablesByAttention(spec.primary, rows).map((v) => signalTile(v, { rows })).join('')}</div>` : '<p class="empty-note">No primary indicator is attributed here in the approved map. Nothing is invented.</p>'}
-    ${secondaryBlock}
-    ${spec.related.length ? more('related', `Related indicators (${spec.related.length})`, `<p class="soft">${esc(spec.relatedNote)}</p><div class="rows">${variablesByAttention(spec.related, rows).map((v) => signalRow(v, rows)).join('')}</div>`) : ''}
-    ${evidenceTable([...spec.primary, ...spec.secondary], spec.label)}
-    <p class="foot">Grouping is navigation and explanation only; it never states that an organ or function is normal or abnormal. Forecasts are points from the 6-hour anchor, with no interval · causal_claim_allowed: false.</p>`;
+    ${more('organ-more', `More about ${esc(spec.label)}`, `
+      <p class="ws-links">${links}${spec.module ? ` · module <span class="mono">${esc(spec.module)}</span>` : ''}</p>
+      ${secondaryBlock}
+      ${spec.related.length ? more('related', `Related indicators (${spec.related.length})`, `<p class="soft">${esc(spec.relatedNote)}</p><div class="rows">${variablesByAttention(spec.related, rows).map((v) => signalRow(v, rows)).join('')}</div>`) : ''}
+      ${evidenceTable([...spec.primary, ...spec.secondary], spec.label)}
+      <p class="foot">Grouping is navigation and explanation only; it never states that an organ or function is normal or abnormal. Forecasts are points from the 6-hour anchor, with no interval · causal_claim_allowed: false.</p>`)}`;
 }
 
 /* ── metric workspace (level 3) ─────────────────────────────────────────── */

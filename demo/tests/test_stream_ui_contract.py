@@ -244,7 +244,7 @@ class StreamUiContractTests(unittest.TestCase):
             self.assertEqual(_grid_columns(view, metric_open=True), expected,
                              f"{view} with a chart open")
         # and with no chart open the rail keeps its full width where it is shown
-        self.assertEqual(_grid_columns("anatomy", metric_open=False), "372px minmax(0, 1fr)")
+        self.assertEqual(_grid_columns("anatomy", metric_open=False), "minmax(400px, 42%) minmax(0, 1fr)")
         self.assertEqual(_grid_columns("data", metric_open=False), "minmax(0, 1fr)")
         # a report is a document: it takes the width from every view, chart open or not
         for view in ("anatomy", "functions", "data", "ward"):

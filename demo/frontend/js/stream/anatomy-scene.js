@@ -40,7 +40,8 @@ export function loadBody() {
   return bodyPromise;
 }
 
-/** Build a scene inside `stage`. hooks: onPick(organId|null), onHover(organId|null, x, y). */
+/** Build a scene inside `stage`. hooks: onPick(organId|null), onHover(organId|null, x, y),
+ *  onView() after the camera or the canvas size changed (a label pinned to an organ moves with it). */
 export async function createScene(stage, hooks) {
   const { manifest, geometries } = await loadBody();
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
@@ -103,7 +104,7 @@ export async function createScene(stage, hooks) {
       if (pulsing) render();
     });
   }
-  controls.addEventListener('change', render);
+  controls.addEventListener('change', () => { render(); if (hooks.onView) hooks.onView(); });
 
   function resize() {
     const { clientWidth: w, clientHeight: h } = stage;
@@ -112,6 +113,7 @@ export async function createScene(stage, hooks) {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     render();
+    if (hooks.onView) hooks.onView();
   }
   const observer = new ResizeObserver(resize);
   observer.observe(stage);
@@ -167,6 +169,7 @@ export async function createScene(stage, hooks) {
       const organ = organs.get(id);
       if (!organ) return null;
       const p = organ.center.clone().project(camera);
+      if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z > 1) return null;   // off the canvas: no label
       return { x: (p.x + 1) / 2 * stage.clientWidth, y: (1 - p.y) / 2 * stage.clientHeight };
     },
     /** A still picture of the current view (the printed report). */

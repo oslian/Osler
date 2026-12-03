@@ -385,9 +385,7 @@ function renderCaseHead(){
   if(!p||!p.bundle){
     host.innerHTML='<div class="case-head"><div class="case-id">'+
       '<div class="case-title">No case loaded</div>'+
-      '<div class="case-meta">Import free-text case notes or pick an illustrative case scenario to run the symbolic '+
-      'medication-safety engine. Nothing is computed until you do.</div></div>'+
-      '<div class="case-actions"><button class="btn primary" type="button" data-act="new-case">New case</button></div></div>';
+      '<div class="case-meta">Symbolic medication-safety engine · illustrative case scenarios or your own notes</div></div></div>';
     $('rxFullCase').setAttribute('data-open','0');
     return;
   }
@@ -406,7 +404,7 @@ function renderCaseHead(){
     '</div>'+
     '<div class="case-actions">'+
       (PATIENTS.length>1?'<button class="btn" type="button" data-act="switch-case">Switch case ⌄</button>':'')+
-      '<button class="btn primary" type="button" data-act="new-case">New case</button>'+
+      '<button class="btn" type="button" data-act="new-case">New case</button>'+
     '</div></div>';
   $('rxFullCase').innerHTML='<dl class="kv"><dt>Case text as imported</dt><dd>'+esc(p.text||'(preset)')+'</dd>'+
     '<dt>Engine</dt><dd class="mono">'+engineLine(p.bundle)+'</dd>'+
@@ -416,8 +414,10 @@ function renderCaseHead(){
 function renderMain(){
   const host=$('rxMain'),p=PATIENTS[CUR];
   if(!p){
-    host.innerHTML='<div class="empty"><h2>Ranked recommendation appears here</h2>'+
-      '<p>Oslian ranks candidate drugs, then applies the safety rule set. Nothing is computed until a case is imported.</p></div>';
+    host.innerHTML='<div class="empty"><h2>No ranking yet</h2>'+
+      '<p>Pick an illustrative case or paste case notes. Oslian ranks the candidate drugs, then holds any that a '+
+      'safety rule blocks. Nothing is computed until then.</p>'+
+      '<div class="actions-row"><button class="btn primary" type="button" data-act="new-case">New case</button></div></div>';
     return;
   }
   if(!p.bundle){
@@ -501,7 +501,7 @@ function renderSide(){
       `<button class="panel-tab${ART_TAB==='drugs'?' active':''}" type="button" data-tab="drugs">Drugs<span class="n">${res.candidates.length}</span></button>`+
     '</div><div class="panel-body">'+
     `<div class="panel-pane${ART_TAB==='graph'?' active':''}" data-pane="graph">`+
-      '<div class="graph-tools"><button class="btn sm" type="button" id="replayBtn" data-act="replay-graph">▶ Replay reasoning</button>'+
+      '<div class="graph-tools"><button class="btn sm" type="button" id="replayBtn" data-act="replay-graph">Replay reasoning</button>'+
       '<span class="graph-step" id="gpStep"></span></div>'+
       '<div class="graph-host"><div id="art-graph"></div><div class="graph-cap" id="gpCap"></div></div>'+
       `<div class="legend">${legend}</div></div>`+
@@ -834,7 +834,7 @@ function renderChat(){
   let h='';
   if((p.bundle.trace||[]).length){
     h+='<div class="trace collapsed" id="traceBlock"><button class="trace-h" type="button" data-act="toggle-trace">'+
-      'Agent workflow · '+(p.bundle.trace||[]).length+' steps ▸</button><div class="trace-body">'+
+      'Agent workflow · '+(p.bundle.trace||[]).length+' steps ⌄</button><div class="trace-body">'+
       p.bundle.trace.map(s=>'<div class="trace-step"><span>·</span><div><b>'+esc(s.title)+'</b>'+
         '<div class="td">'+esc(s.detail||'')+'</div></div></div>').join('')+'</div></div>';
   }
@@ -861,7 +861,7 @@ async function send(){
     if(!ct.includes('application/json'))throw new Error('server returned '+r.status);
     const j=await r.json();
     p.chat.push({role:'assistant',content:j.reply||'(no reply)'});
-  }catch(e){p.chat.push({role:'assistant',content:'⚠ '+e.message});}
+  }catch(e){p.chat.push({role:'assistant',content:'Error: '+e.message});}
   btn.disabled=false;renderChat();
 }
 
