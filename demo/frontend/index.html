@@ -10,6 +10,17 @@
 <!-- pinned versions with integrity hashes: the browser refuses a file that differs -->
 <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/vis-network@10.1.5/standalone/umd/vis-network.min.js" integrity="sha384-GtjYkhwhAE+SrjDGQbQux3taYY5IiPH6XHwwKXF+WdyoI1hp193Dg+3BoQDfF7VH" crossorigin="anonymous"></script>
+<!-- three.js for the 3D body (js/stream/anatomy-scene.js), pinned the same way through the import map -->
+<script type="importmap" nonce="{{ csp_nonce }}">{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.159.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.module.min.js": "sha384-6GiIBB098iI64B5bYvBlDLuQzf3Cze0qcTMo30DSE4Z461PTxUq8y2psaH7CwJfW",
+    "https://cdn.jsdelivr.net/npm/three@0.159.0/examples/jsm/controls/OrbitControls.js": "sha384-Q5q+0r11SaKZ5/3OJimbZRSzRHVB68jQDifI2dgLNKKjdIZ+8EC71VI6rGa7/k3q"
+  }
+}</script>
 <link rel="stylesheet" href="/static/css/app.css">
 <link rel="stylesheet" href="/static/css/stream.css">
 </head>
@@ -26,11 +37,6 @@
     <button class="nav-view" data-view="stream"><span class="full">Monitoring</span><span class="short">Monitor</span></button>
   </nav>
   <div class="app-bar-right">
-    <select class="bar-provider" id="provider" aria-label="LLM provider">
-      <option value="openai">OpenAI</option>
-      <option value="gemini">Gemini</option>
-    </select>
-    <span class="bar-key" id="kstat"><i></i>No key — rules + graph</span>
     <button class="bar-btn" id="modelSettingsBtn" type="button">Model settings</button>
     {% if signed_in_user %}<a class="bar-btn" href="/logout" title="Signed in as {{ signed_in_user }}">Sign out</a>{% endif %}
   </div>
@@ -146,13 +152,21 @@
       <textarea class="field" id="caseText" rows="4" placeholder="64M, crushing chest pain, diaphoresis, left arm pain, dyspnea. BP 88/54, HR 112, SpO₂ 94, eGFR 72. No known allergies."></textarea>
       <div class="hint">Free text · no identifiers are stored</div>
       <div class="preset-head">Illustrative case scenarios</div>
-      <p class="hint" style="margin:8px 0 2px">Constructed teaching scenarios for the symbolic medication-safety
-        engine. They are not the synthetic patient used by the stream.</p>
       <div class="presets" id="presets"></div>
+      <details class="more"><summary>More options</summary>
       <div class="modal-opts">
         <label class="check"><input type="checkbox" id="useLlmOrch" checked> LLM orchestration — falls back to rules without a key</label>
         <label class="check"><input type="checkbox" id="useMeasured"> Treat this case as the monitored patient: use its measured heart rate, SpO₂, potassium, glucose and creatinine (no forecast is used)</label>
+        <div class="llm-opts">
+          <select class="bar-provider" id="provider" aria-label="LLM provider">
+            <option value="openai">OpenAI</option>
+            <option value="gemini">Gemini</option>
+          </select>
+          <span class="bar-key" id="kstat"><i></i>No key — rules + graph</span>
+          <span class="hint">Set a key with Model settings at the top.</span>
+        </div>
       </div>
+      </details>
     </div>
     <div class="modal-foot">
       <span class="note">Research use only. No prescribing action is taken.</span>
@@ -200,7 +214,7 @@ const BOUNDARY_TEXT={
   rx:'Research use only · illustrative case scenarios · no diagnosis, causal claim or treatment recommendation · no automated prescribing.',
   stream:'Research use only · synthetic FHIR R4 stream or retrospective research replay, never a live Epic or hospital feed · no diagnosis, causal claim, treatment recommendation or clinical alert. A forecast cannot change a drug ranking.'
 };
-let PATIENTS=[], CUR=-1, KEY='', PROVIDER='openai', ART_TAB='graph', SEL_DRUG=-1, _net=null;
+let PATIENTS=[], CUR=-1, KEY='', PROVIDER='openai', ART_TAB='graph', SEL_DRUG=-1, _net=null, RX_MORE=false;
 let _nodesDS=null,_edgesDS=null,_stages=[],_animTimers=[],_gpRO=null,_layout={};
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const $=id=>document.getElementById(id);
@@ -223,7 +237,7 @@ function shortCause(msg){
  * state from "No flag" and is never collapsed into a pass. */
 function safetyMeta(c){
   const d=(c.safety&&c.safety.decision)||'insufficient_data';
-  const first=((c.safety&&c.safety.reasons)||[]).find(r=>r.message);
+  const first=patientReasons(c)[0];
   // a body-state reason quotes the label at length; the chip names the value instead
   const cause=!first?'':first.type==='body_state'
     ?first.variable.replace(/_/g,' ').replace(/^map$/,'MAP')+(first.direction==='low'?' ↓':' ↑')+' already '+first.direction
@@ -234,6 +248,11 @@ function safetyMeta(c){
   if(d==='caution')return{cls:'warn',label:'Caution'+(cause?' — '+cause:'')};
   if(d==='emergency')return{cls:'warn',label:'Emergency use'};
   return{cls:'warn',label:'Unverified — label missing'};
+}
+/* Reasons about this patient. The dose-validation note holds for every drug alike, so it
+ * stays in the drug's own panel and is not used to describe a row. */
+function patientReasons(c){
+  return ((c.safety&&c.safety.reasons)||[]).filter(r=>r.message&&r.type!=='validation'&&r.type!=='none');
 }
 function statHtml(m){return `<span class="stat ${m.cls}"><i></i>${esc(m.label)}</span>`;}
 
@@ -340,16 +359,21 @@ async function analyze(structured){
 /* What the engine read. Without measured values: the case and the label rules only.
  * With them: each measured value, when it was measured, the source observation and
  * the case value it replaced. A forecast is never among them. */
-function engineInputsNote(b){
+function engineInputsText(b){
   const m=b.measured_inputs;
-  if(!m)return '<div class="engine-iso"><span class="n">Engine inputs</span>'+
-    '<span class="d">The medication-safety engine read this case and the label rule set only. No forecast can change this ranking.</span></div>';
+  if(!m)return 'The medication-safety engine read this case and the label rule set only. No forecast can change this ranking.';
   const used=m.used.map(u=>`${esc(u.field)} ${esc(u.value)} ${esc(u.unit)}, measured ${esc(u.effective_time)} (${esc(u.reference)})`+
     (u.replaced_case_value==null?'':`, replacing the case's ${esc(u.replaced_case_value)}`)).join('; ');
   const skipped=m.not_used.map(u=>`${esc(u.variable)}: ${esc(u.reason)}`).join('; ');
-  return '<div class="engine-iso" data-measured="1"><span class="n">Engine inputs</span>'+
-    `<span class="d">This case was analysed as monitored patient ${esc(m.patient_id)}. Measured values read from the stream as of ${esc(m.as_of)}: `+
-    `${used||'none recent enough'}.${skipped?` Not used: ${skipped}.`:''} Everything else is the case's own. No forecast was read, and no forecast can change this ranking.</span></div>`;
+  return `This case was analysed as monitored patient ${esc(m.patient_id)}. Measured values read from the stream as of ${esc(m.as_of)}: `+
+    `${used||'none recent enough'}.${skipped?` Not used: ${skipped}.`:''} Everything else is the case's own. No forecast was read, and no forecast can change this ranking.`;
+}
+/* Shown under the ranking only when measured values replaced case values: that changes
+ * what the ranking was computed from, so it stays on the first view. */
+function engineInputsNote(b){
+  return b.measured_inputs
+    ? '<div class="engine-iso" data-measured="1"><span class="n">Engine inputs</span><span class="d">'+engineInputsText(b)+'</span></div>'
+    : '';
 }
 function engineLine(b){
   const eng=(b.trace||[]).find(s=>/Symbolic engine/.test(s.title));
@@ -378,16 +402,15 @@ function renderCaseHead(){
     '<div class="case-id">'+
       '<div class="case-title">'+esc([pt.age?pt.age+' y':null,
         r.indication_label||p.bundle.indication].filter(Boolean).join(' · '))+'</div>'+
-      '<div class="case-meta">'+facts+' · <button class="disc" type="button" data-act="full-case">Full case text ⌄</button></div>'+
+      '<div class="case-meta">'+facts+' · <button class="disc" type="button" data-act="full-case">Case details ⌄</button></div>'+
     '</div>'+
-    '<div class="case-facts"><div class="fact"><div class="k">Engine</div>'+
-      '<div class="v">'+engineLine(p.bundle)+'</div></div></div>'+
     '<div class="case-actions">'+
       (PATIENTS.length>1?'<button class="btn" type="button" data-act="switch-case">Switch case ⌄</button>':'')+
       '<button class="btn primary" type="button" data-act="new-case">New case</button>'+
     '</div></div>';
   $('rxFullCase').innerHTML='<dl class="kv"><dt>Case text as imported</dt><dd>'+esc(p.text||'(preset)')+'</dd>'+
-    '<dt>Parser</dt><dd class="mono">'+esc(p.bundle.parser)+'</dd>'+
+    '<dt>Engine</dt><dd class="mono">'+engineLine(p.bundle)+'</dd>'+
+    '<dt>Engine inputs</dt><dd>'+engineInputsText(p.bundle)+'</dd>'+
     '</dl>';
 }
 function renderMain(){
@@ -412,38 +435,45 @@ function renderMain(){
   let banner='';
   if(held.length||adjusted.length){
     const n=held.length||adjusted.length;
-    const word=held.length?'held':'adjusted',noun=held.length?'hold':'adjustment';
+    const word=held.length?'held':'adjusted';
     const first=(held[0]||adjusted[0]);
     let reason=((first.safety&&first.safety.reasons)||[]).map(r=>r.message)[0]||'';
     reason=sentenceCase(reason);if(reason&&!/[.!?]$/.test(reason))reason+='.';
     banner='<div class="hold-banner"><span class="n">'+n+' of '+cands.length+' drugs '+word+'</span>'+
-      '<span class="d">'+esc(reason)+' Ranking is unchanged; the '+noun+' is applied on top of it.</span></div>';
+      '<span class="d">'+esc(reason)+(held.length?' Held drugs are listed apart, in rank order.':'')+'</span></div>';
   }
-  const rows=cands.map((c,i)=>{
+  // The first view lists the first drugs that are not held; the rest of the ranking and
+  // the held drugs stay one click away, each in rank order.
+  const row=(c,i)=>{
     const m=safetyMeta(c),dose=c.dose||{};
-    const basis=sentenceCase(((c.safety&&c.safety.reasons)||[]).map(r=>r.message)[0]
-      ||supportText(c));
-    const sub=[sentenceCase((c.clinical_role&&c.clinical_role.label)||''),
-      (dose.patient_specific_allowed&&dose.verbatim)?esc(String(dose.verbatim)):null
-    ].filter(Boolean).join(' · ');
+    const basis=sentenceCase((patientReasons(c)[0]||{}).message||supportText(c));
+    const role=(c.clinical_role&&c.clinical_role.role)!=='mechanism_candidate'?sentenceCase((c.clinical_role&&c.clinical_role.label)||''):'';
+    const sub=[role,(dose.patient_specific_allowed&&dose.verbatim)?esc(String(dose.verbatim)):null].filter(Boolean).join(' · ');
     return `<tr class="rank-row${i===SEL_DRUG?' selected':''}" tabindex="0" data-drug="${i}">`+
       `<td class="col-rank">${i+1}</td>`+
-      `<td><div class="drug-name">${esc(sentenceCase(c.drug))}</div><div class="drug-sub">${sub}</div></td>`+
+      `<td><div class="drug-name">${esc(sentenceCase(c.drug))}</div>${sub?`<div class="drug-sub">${sub}</div>`:''}</td>`+
       `<td class="col-safety">${statHtml(m)}</td>`+
-      `<td class="col-basis"><div class="basis">${esc(basis)}</div></td>`+
+      `<td class="col-basis"><div class="basis" title="${esc(basis)}">${esc(basis)}</div></td>`+
       `<td class="col-more">›</td></tr>`;
-  }).join('');
+  };
+  const table=(list,head)=>'<table class="rank-table">'+(head?'<thead><tr><th class="col-rank">Rank</th><th>Drug</th>'+
+      '<th class="col-safety">Safety decision</th><th class="col-basis">Basis</th><th class="col-more"></th></tr></thead>':'')+
+    '<tbody>'+list.map(([c,i])=>row(c,i)).join('')+'</tbody></table>';
+  const indexed=cands.map((c,i)=>[c,i]);
+  const isHeld=([c])=>(c.safety&&c.safety.decision)==='avoid';
+  const open=indexed.filter(x=>!isHeld(x)),heldRows=indexed.filter(isHeld);
+  const FIRST=5,first=open.slice(0,FIRST),rest=open.slice(FIRST);
+  const selectedIn=list=>list.some(([,i])=>i===SEL_DRUG);
   host.innerHTML='<div class="section">'+
     '<div class="section-head"><h1 class="display">Ranked recommendation</h1>'+
-      `<span class="sub">${cands.length} candidate${cands.length===1?'':'s'} · listed by NLM MED-RT and the FDA label · ranked by clinical role, then targets reached</span></div>`+
+      `<span class="sub">${open.length} of ${cands.length} drug${cands.length===1?'':'s'} not held · listed by NLM MED-RT and the FDA label</span></div>`+
     banner+
-    '<table class="rank-table"><thead><tr><th class="col-rank">Rank</th><th>Drug</th>'+
-      '<th class="col-safety">Safety decision</th><th class="col-basis">Basis</th><th class="col-more"></th></tr></thead>'+
-      '<tbody>'+rows+'</tbody></table>'+
+    (first.length?table(first,true):'<p class="note">Every listed drug is held for this patient.</p>')+
+    (rest.length?`<details class="more"${selectedIn(rest)?' open':''}><summary>Show ${rest.length} more</summary>${table(rest,false)}</details>`:'')+
+    (heldRows.length?`<details class="more"${selectedIn(heldRows)?' open':''}><summary>${heldRows.length} held drug${heldRows.length===1?'':'s'}</summary>${table(heldRows,false)}</details>`:'')+
     engineInputsNote(p.bundle)+
     '<div class="ranking-foot">'+
-      `<span class="meta">Agent workflow · ${(p.bundle.trace||[]).length} steps · ${engineLine(p.bundle)} · `+
-        '<button class="disc" type="button" data-act="open-chat">View trace ⌄</button></span>'+
+      '<span class="meta"></span>'+
       '<button class="btn" type="button" data-act="open-chat">Ask the agent →</button>'+
       '<button class="btn primary" type="button" data-act="continue-stream">Continue to synthetic FHIR stream</button>'+
     '</div></div>';
@@ -451,7 +481,7 @@ function renderMain(){
 function renderSide(){
   const host=$('rxSide'),p=PATIENTS[CUR];
   const split=host&&host.closest('.split');
-  if(split)split.classList.toggle('graph-expanded',!!(p&&p.bundle&&SEL_DRUG<0&&ART_TAB==='graph'));
+  if(split)split.classList.toggle('graph-expanded',!!(p&&p.bundle&&SEL_DRUG<0&&RX_MORE&&ART_TAB==='graph'));
   if(!p||!p.bundle){
     host.innerHTML='<div class="panel-tabs"><span class="panel-tab active">Evidence</span></div>'+
       '<div class="panel-body"><p class="note">The reasoning artifact — mind-map graph, disease model and drug label cards — opens once a case is analyzed.</p></div>';
@@ -463,7 +493,9 @@ function renderSide(){
   const present={};((b.graph&&b.graph.nodes)||[]).forEach(n=>{if(GROUPS[n.group])present[n.group]=1;});
   const legend=Object.keys(present).map(k=>
     `<span><i style="background:${GROUPS[k].color}"></i>${esc(GROUPS[k].label)}</span>`).join('');
-  host.innerHTML='<div class="panel-tabs">'+
+  host.innerHTML='<p class="note side-hint">Click a drug to see why it is listed, what it does to the body and its FDA label.</p>'+
+    `<details class="more" id="rxMore"${RX_MORE?' open':''}><summary>More details: reasoning graph, disease model, all drug cards</summary>`+
+    '<div class="panel-tabs">'+
       `<button class="panel-tab${ART_TAB==='graph'?' active':''}" type="button" data-tab="graph">Graph</button>`+
       `<button class="panel-tab${ART_TAB==='disease'?' active':''}" type="button" data-tab="disease">Disease</button>`+
       `<button class="panel-tab${ART_TAB==='drugs'?' active':''}" type="button" data-tab="drugs">Drugs<span class="n">${res.candidates.length}</span></button>`+
@@ -475,8 +507,8 @@ function renderSide(){
       `<div class="legend">${legend}</div></div>`+
     `<div class="panel-pane${ART_TAB==='disease'?' active':''}" data-pane="disease">${diseaseCardHtml(dm)}</div>`+
     `<div class="panel-pane${ART_TAB==='drugs'?' active':''}" data-pane="drugs">${drugCardsHtml(res,dm,p)}</div>`+
-    '</div>';
-  if(ART_TAB==='graph')renderGraph(b.graph);
+    '</div></details>';
+  if(RX_MORE&&ART_TAB==='graph')renderGraph(b.graph);
 }
 function renderRx(){renderCaseHead();renderMain();renderSide();}
 
@@ -489,20 +521,20 @@ function drugDetailHtml(p,i){
       ' · rank '+(i+1)+' of '+p.bundle.result.candidates.length+'</div>'+
       '<div style="margin-top:8px">'+statHtml(m)+'</div></div>'+
       '<button class="icon-btn x" type="button" data-act="close-detail" aria-label="Close">✕</button></div>'+
+    '<p class="note detail-why">'+esc(supportText(c))+'</p>'+
     '<div class="detail-sec"><div class="h-sec">Why this decision</div>'+
       (reasons.length?reasons.map((r,k)=>'<div class="rule-item"><span class="rid">rule '+String(k+1).padStart(2,'0')+'</span>'+
         '<span class="rtxt">'+esc(r.message)+'</span></div>').join('')
         :'<p class="note">No safety rule fired for this candidate.</p>')+'</div>'+
     '<div class="detail-sec"><div class="h-sec">What it does to the body</div>'+rxBodyHtml(p,c)+'</div>'+
-    '<div class="detail-sec"><div class="h-sec">Label source</div><dl class="kv">'+
+    '<details class="more detail-sec"><summary>Label and sources</summary><dl class="kv">'+
       '<dt>Label</dt><dd class="mono">'+esc(ev?ev.source:'—')+'</dd>'+
       (ev&&ev.effective_date?'<dt>Label version</dt><dd>'+esc(ev.effective_date)+'</dd>':'')+
       (ev&&ev.retrieved_at?'<dt>Fetched</dt><dd>'+esc(ev.retrieved_at)+'</dd>':'')+
       '<dt>Mechanism (NLM MED-RT)</dt><dd>'+esc(c.mechanism_chain||'—')+'</dd>'+
       '<dt>Why it is listed</dt><dd>'+esc(supportText(c))+'</dd>'+
-      '</dl></div>'+
-    (c.final_answer?'<div class="detail-sec"><div class="h-sec">Label extract</div>'+
-      '<div class="extract">'+esc(c.final_answer)+'</div></div>':'')+
+      (c.final_answer?'<dt>Dose</dt><dd>'+esc(c.final_answer)+'</dd>':'')+
+      '</dl></details>'+
     '<p class="note" style="margin-top:16px">No prescribing action is available in this build.</p>';
 }
 /* What the knowledge says the drug moves: the treatment effect, its other mechanism
@@ -555,20 +587,20 @@ function rxBodyHtml(p,c){
     'hover a line for its source. '+
     'Organs that sit next to each other in the body model are not marked: being neighbours is not an effect.</p>';
 }
-let _rxAnatomy=null;
+let _rxAnatomy=null,_rxFigure=null;
 function rxAnatomyAssets(){
   const json=u=>fetch(u,{headers:{Accept:'application/json'}}).then(r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json();});
-  return _rxAnatomy||(_rxAnatomy=Promise.all([import('/static/js/stream/anatomy.js'),
-    json('/api/model/anatomy'),json('/static/assets/anatomy-motion/organ-layout.json')])
+  return _rxAnatomy||(_rxAnatomy=Promise.all([import('/static/js/stream/anatomy.js'),json('/api/model/anatomy')])
     .catch(e=>{_rxAnatomy=null;throw e;}));
 }
 function mountRxBody(p,i){
   const host=$('rxFigure');if(!host)return;
   const {list}=rxBodyOrgans(p,p.bundle.result.candidates[i]);
-  rxAnatomyAssets().then(([mod,anatomy,layout])=>{
+  rxAnatomyAssets().then(([mod,anatomy])=>{
     if(!host.isConnected)return; // another drug or case was opened meanwhile
+    if(_rxFigure)_rxFigure.destroy(); // one 3D scene for the drug view at a time
     const rows=[...host.closest('.rx-body').querySelectorAll('.rx-organ[data-organ]')];
-    const fig=mod.buildAnatomy(host,anatomy.organs,layout,id=>rows.forEach(r=>{
+    const fig=_rxFigure=mod.buildAnatomy(host,anatomy.organs,id=>rows.forEach(r=>{
       const on=r.dataset.organ===id;r.classList.toggle('active',on);if(on)r.scrollIntoView({block:'nearest'});}));
     const marks={};list.forEach(o=>{marks[o.id]={tone:o.tone,text:o.lines.map(l=>l.text).join('; ')};});
     fig.mark(marks);
@@ -641,7 +673,7 @@ function drugCardsHtml(res,dm,p){
         (dose.patient_specific_allowed&&dose.verbatim?esc(dose.verbatim)
           :'not shown — the label dose is not human-validated, or the safety gate blocked it')+'</div>'+
       (c.final_answer?'<div class="ev-lab">summary</div><div class="cite">'+esc(c.final_answer)+'</div>':'')+
-      drugEvidenceHtml(c,dm,p)+pharmacyLinksHtml(c,m)+
+      '<details class="more"><summary>Sources and pharmacy links</summary>'+drugEvidenceHtml(c,dm,p)+pharmacyLinksHtml(c,m)+'</details>'+
       '</div>';
   }).join('')+'<p class="note" style="margin-top:12px">'+esc(res._disclaimer||'')+'</p>';
 }
@@ -872,6 +904,14 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.id==='chatInput')send();
 });
 $('boundaryToggle').addEventListener('click',toggleBoundary);
+// <details> toggle does not bubble: listen in the capture phase
+document.addEventListener('toggle',e=>{
+  if(e.target.id!=='rxMore')return;
+  RX_MORE=e.target.open;
+  const p=PATIENTS[CUR],split=$('rxSide').closest('.split');
+  if(split)split.classList.toggle('graph-expanded',!!(p&&p.bundle&&SEL_DRUG<0&&RX_MORE&&ART_TAB==='graph'));
+  if(RX_MORE&&ART_TAB==='graph'&&p&&p.bundle)renderGraph(p.bundle.graph);
+},true);
 $('caseModalClose').addEventListener('click',closeModal);
 $('caseCancel').addEventListener('click',closeModal);
 $('caseScrim').addEventListener('click',e=>{if(e.target.id==='caseScrim')closeModal();});

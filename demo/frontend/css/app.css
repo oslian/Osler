@@ -284,7 +284,9 @@ body[data-view="stream"] #view-stream { display: block; }
 .notice.bad .n { color: var(--danger); }
 
 /* ── Rx: ranking ────────────────────────────────────────────────────────── */
-.rank-table { width: 100%; border-collapse: collapse; }
+.rank-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+/* the folded parts of the ranking line up with the first table */
+.more > .rank-table { margin-top: 2px; }
 .rank-table thead th {
   text-align: left; font-size: 12px; font-weight: 400; color: var(--ink-2);
   padding: 0 12px 8px 0; border-bottom: 1px solid var(--ink);
@@ -302,7 +304,10 @@ body[data-view="stream"] #view-stream { display: block; }
 .col-more { width: 24px; color: var(--ink-2); text-align: right; }
 .drug-name { font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .drug-sub { font-size: 12.5px; color: var(--ink-2); margin-top: 1px; }
-.basis { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
+.basis {
+  font-size: 12.5px; color: var(--ink-2); line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
 
 .engine-iso {
   display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap;
@@ -427,8 +432,8 @@ body[data-view="stream"] #view-stream { display: block; }
 .detail-sec { padding: 16px 0; border-bottom: 1px solid var(--divider-soft); }
 .detail-sec > .h-sec { margin-bottom: 10px; }
 /* the drug's organs on the anatomy figure, and the same organs as a list beside it */
-.rx-body { display: grid; grid-template-columns: minmax(120px, 170px) 1fr; gap: 14px; align-items: start; }
-.rx-body .anatomy-figure { max-height: 300px; }
+.rx-body { display: grid; grid-template-columns: minmax(160px, 220px) 1fr; gap: 14px; align-items: start; }
+.rx-body .anatomy-stage { height: 340px; }
 .rx-organs { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
 .rx-organ { border-left: 3px solid var(--divider); padding-left: 8px; }
 .rx-organ.danger { border-color: #8C1D18; }
@@ -439,7 +444,7 @@ body[data-view="stream"] #view-stream { display: block; }
 .rx-organ span { display: block; color: var(--ink-2); }
 .rx-key { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 11.5px; color: var(--ink-2); }
 .rx-key i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
-@media (max-width: 560px) { .rx-body { grid-template-columns: 1fr; } .rx-body .anatomy-figure { max-height: 220px; } }
+@media (max-width: 560px) { .rx-body { grid-template-columns: 1fr; } .rx-body .anatomy-stage { height: 260px; } }
 .rule-item { display: grid; grid-template-columns: 64px 1fr; gap: 14px; margin-bottom: 12px; }
 .rule-item .rid { font-family: var(--mono); font-size: 11.5px; color: var(--oxide); }
 .rule-item .rtxt { font-size: 12.5px; color: var(--ink); line-height: 1.6; }
@@ -477,7 +482,12 @@ body[data-view="stream"] #view-stream { display: block; }
 }
 .preset:hover { color: var(--oxide); }
 .preset .who { font-family: var(--mono); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
-.modal-opts { display: flex; flex-wrap: wrap; gap: 12px 28px; margin-top: 18px; }
+.modal-opts { display: flex; flex-wrap: wrap; gap: 12px 28px; margin-top: 6px; }
+.llm-opts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.llm-opts .bar-provider { color: var(--ink); border: 1px solid var(--divider); border-radius: var(--radius); padding: 4px 6px; }
+.llm-opts .bar-key { font-size: 12.5px; color: var(--ink-2); }
+.side-hint { margin-bottom: 4px; }
+.detail-why { margin-top: 12px; }
 
 /* ── chat drawer ────────────────────────────────────────────────────────── */
 .drawer {
@@ -583,7 +593,8 @@ body[data-view="stream"] #view-stream { display: block; }
 }
 .wcard-h .k { font-family: var(--mono); font-size: 11.5px; color: var(--teal); }
 .wcard-h h2 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
-.wcard-list { list-style: none; flex: 1 1 auto; }
+.wcard-lead { font-size: 14px; color: var(--ink); line-height: 1.55; flex: 1 1 auto; }
+.wcard-list { list-style: none; }
 .wcard-list li {
   display: grid; grid-template-columns: 14px 1fr; gap: 10px;
   padding: 6px 0; font-size: 13px; color: var(--ink); line-height: 1.55;
@@ -596,9 +607,19 @@ body[data-view="stream"] #view-stream { display: block; }
   display: flex; align-items: flex-start; gap: 24px; flex-wrap: wrap;
   margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--divider);
 }
-.home-foot > div { flex: 1 1 420px; min-width: 0; }
-.home-foot .note { margin-top: 6px; }
-.home-note { margin-top: 24px; }
+.home-foot .more { flex: 1 1 420px; min-width: 0; margin-top: 8px; }
+
+/* "More details": detail that stays one click away instead of on the first view */
+.more { margin-top: 10px; }
+.more > summary {
+  cursor: pointer; list-style: none; width: fit-content;
+  font-size: 12.5px; color: var(--teal);
+}
+.more > summary::-webkit-details-marker { display: none; }
+.more > summary::after { content: " ⌄"; }
+.more[open] > summary::after { content: " ⌃"; }
+.more > summary:hover { text-decoration: underline; }
+.more[open] > summary { margin-bottom: 8px; }
 
 /* ── transition disclosure ──────────────────────────────────────────────── */
 .modal.narrow { max-width: 560px; }

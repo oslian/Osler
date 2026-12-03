@@ -75,7 +75,7 @@ frontend/                 everything the browser loads
   index.html              the single page: Home · Medication Safety · Monitoring
   css/                    app.css, stream.css
   js/                     shell.js and stream/{api,store,format,chart,anatomy,render,main}.js
-  assets/anatomy-motion/  the body baseplate, the organ artwork and the layout manifest
+  assets/anatomy-3d/      the 3D body (BodyParts3D, CC BY 4.0), built by scripts/build_anatomy_3d.py
 
 backend/
   oslian_demo/            the Flask application package

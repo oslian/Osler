@@ -97,16 +97,16 @@ async function openSession(mode) {
 
 async function boot() {
   const params = hashParams();
-  const [sources, capabilities, health, anatomy, functions, organLayout] = await Promise.all([
+  const [sources, capabilities, health, anatomy, functions, body] = await Promise.all([
     getJSON('/api/demo-streams/sources'), getJSON('/api/model/capabilities'), getJSON('/api/model/health'),
     getJSON('/api/model/anatomy'), getJSON('/api/model/functions'),
-    getJSON('/static/assets/anatomy-motion/organ-layout.json'),
+    getJSON('/static/assets/anatomy-3d/body.json'),
   ]);
   S.sources = sources.sources;
   S.capabilities = capabilities;
   S.health = health;
   S.anatomy = anatomy;
-  S.organLayout = organLayout;
+  S.anatomyMissing = body.missing.map((m) => m.id);
   S.functions = functions;
   // A ward stay is opened as `retrospective:<case id>`; the sources listing only
   // carries the two base keys, so the prefixed form is matched on its base.
@@ -118,7 +118,7 @@ async function boot() {
   if (view && ['anatomy', 'functions', 'data', 'ward', 'scores'].includes(view)) S.view = view;
   if (params.organ && anatomy.organs.some((o) => o.id === params.organ)) S.selectedOrgan = params.organ;
   if (params.function && functions.groups.some((g) => g.id === params.function)) S.selectedFunction = params.function;
-  anatomyBuilt = buildAnatomy(document.getElementById('anatomyHost'), anatomy.organs, organLayout, selectOrgan);
+  anatomyBuilt = buildAnatomy(document.getElementById('anatomyHost'), anatomy.organs, selectOrgan);
   await openSession(S.mode);
   if (params.metric && anatomy.variable_units[params.metric]) S.metric = params.metric;
   if (params.run) await anchorRun(params.run);
@@ -365,6 +365,12 @@ document.addEventListener('click', (e) => {
 });
 /* The report builder's own controls: radios, checkboxes and the picker. They
  * change the report the reader is looking at, never the frozen snapshot in it. */
+// a <details> toggle does not bubble: remember each fold's state in the capture phase,
+// so a re-render on the next stream event does not close it again
+document.addEventListener('toggle', (e) => {
+  const key = e.target.dataset && e.target.dataset.more;
+  if (key) S.moreOpen[key] = e.target.open;
+}, true);
 document.addEventListener('change', (e) => {
   const t = e.target.closest ? e.target.closest('[data-act]') : null;
   if (!t || !S.report) return;

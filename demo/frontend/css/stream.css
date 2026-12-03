@@ -23,6 +23,13 @@
 .cmd-sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-width: 0;
   font-size: 11.5px; color: var(--ink-2); line-height: 1.4; }
 .cmd-context { min-width: 0; }
+.cmd-sub > .more { margin-top: 0; width: 100%; }
+.cmd-sub-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-top: 8px; }
+.cmd-clocks-more { grid-template-columns: repeat(3, auto); justify-content: start; }
+.cmd-sub .queue { margin-top: 6px; }
+/* "More views" opens beside the main views, not below the bar */
+.view-bar > .more { margin-top: 0; display: flex; align-items: center; gap: 10px; }
+.view-bar > .more[open] > summary { margin-bottom: 0; }
 .cmd-runtime { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); }
 .cmd-bounded { font-family: var(--mono); font-size: 10.5px; letter-spacing: .03em; color: var(--ink-2); }
 .cmd-runtime .mono { color: var(--ink); }
@@ -75,7 +82,7 @@
 .rail-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
 .rail-head .meta { font-size: 12px; color: var(--ink-2); }
 .anatomy-host { padding: 0 6px; }
-.anatomy-host .anatomy-figure { max-height: 600px; margin: 0 auto; }
+
 .stream-main[data-view="functions"] .anatomy-host,
 .stream-main[data-view="ward"] .anatomy-host { display: none; }
 .stream-main.metric-open { grid-template-columns: 128px minmax(0, 1fr); }
@@ -83,7 +90,7 @@
 .stream-main.metric-open .rail-list, .stream-main.metric-open .rail-head .h-sec { display: none; }
 .stream-main.metric-open .rail-head .meta { display: block; width: 100%; text-align: center; font-size: 11.5px; }
 .stream-main.metric-open .anatomy-host { padding: 0; }
-.stream-main.metric-open .anatomy-host .anatomy-figure { max-height: 340px; }
+.stream-main.metric-open .anatomy-host .anatomy-stage { height: 300px; }
 /* Signals & forecasts hides the rail entirely, so the collapsed 128px anatomy
    column above must not be reserved for it: the chart takes the full width
    instead of being squeezed beside an empty first column. Anatomy and Functions
@@ -93,39 +100,27 @@
 .stream-main.report-open { grid-template-columns: minmax(0, 1fr); }
 .stream-main.report-open .rail { display: none; }
 
-/* anatomy figure states
-   The figure is the LadyofHats baseplate plus the detailed organ artwork, placed by
-   organ-layout.json. A state never touches a transform: it only turns on that organ's
-   own overlay copy, which an SVG filter recolours by the organ's alpha. The artwork
-   underneath is never recoloured and never moves. */
-/* Every rule below is scoped to the figure itself, never to the box it sits in:
-   the same <svg> is mounted in the monitoring rail and in the printed report, and
-   it has to look the same in both. Scoping the click targets' `fill: transparent`
-   to an ancestor was what painted solid black rectangles over the head and torso
-   of the report's copy - an SVG <rect> fills black by default. */
-.anatomy-figure { display: block; width: 100%; height: auto; }
-.anatomy-figure .baseplate { pointer-events: none; }
-.anatomy-figure .organ-art, .anatomy-figure .organ-fx-layer { pointer-events: none; }
-.anatomy-figure .organ-fx { opacity: 0; transition: opacity 220ms ease; }
-.anatomy-figure .organ-fx.state-active { opacity: 1; filter: var(--fx-teal); }
-.anatomy-figure .organ-fx.selected { opacity: 1; filter: var(--fx-oxide); }
-.anatomy-figure .organ-fx.pulse { animation: organ-pulse 900ms ease-out; }
-@keyframes organ-pulse { 0% { opacity: 1; transform: none; } 45% { opacity: .55; } 100% { opacity: 1; } }
-
-/* hit areas: invisible, but focusable and hoverable */
-.anatomy-figure .organ-hit { fill: transparent; stroke: none; cursor: pointer; outline: none; pointer-events: all; }
-.anatomy-figure .organ-hit:hover { fill: rgba(156, 59, 38, .07); }
-.anatomy-figure .organ-hit:focus-visible { fill: rgba(39, 100, 94, .10); stroke: var(--teal); stroke-width: 1.4; stroke-dasharray: 4 3; }
-.anatomy-figure .organ-hit.selected { stroke: #9C3B26; stroke-width: 1.2; stroke-dasharray: 5 3; }
-
-/* frozen (historical anchor) and paused keep the figure readable: the response layer
-   loses chroma, the artwork itself is untouched */
-.anatomy-figure .organ-fx.frozen { filter: saturate(.55) var(--fx-teal); }
-.anatomy-figure .organ-fx.frozen.selected { filter: var(--fx-oxide); }
-.stream-main.paused .anatomy-figure .organ-fx.pulse { animation: none; }
-.anatomy-figure .organ-pill rect { fill: var(--graphite); }
-.anatomy-figure .organ-pill text { fill: #FCFAF5; font: 11px var(--sans); }
-.stream-main.frozen .anatomy-figure .baseplate { filter: saturate(.75); }
+/* anatomy figure: the 3D body (anatomy-scene.js) above one button per organ.
+   Every rule is scoped to the figure itself, never to the box it sits in: the same
+   figure is mounted in the monitoring rail, the printed report and the drug view, and
+   it has to look the same in all three. Organ colour and glow are drawn by the scene
+   from the buttons' state classes; the stylesheet only lays the figure out. */
+.anatomy-figure { position: relative; width: 100%; }
+.anatomy-figure .anatomy-stage { position: relative; height: 520px; }
+.anatomy-figure .anatomy-stage canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.anatomy-figure .anatomy-stage canvas:active { cursor: grabbing; }
+.anatomy-figure .anatomy-status { position: absolute; left: 0; right: 0; top: 45%; margin: 0; padding: 0 12px; text-align: center; font-size: 12px; color: var(--ink-2); }
+.anatomy-figure .organ-pill { position: absolute; z-index: 1; translate: -50% calc(-100% - 10px); max-width: 220px; padding: 3px 8px; border-radius: 3px;
+  background: var(--graphite); color: #FCFAF5; font: 11px/1.35 var(--sans); pointer-events: none; }
+.anatomy-figure .anatomy-turns { display: flex; justify-content: center; gap: 2px; margin-top: 2px; }
+.anatomy-figure .anatomy-turns .turn { border: 0; background: none; padding: 4px 8px; border-radius: var(--radius); font: 500 11px var(--sans); color: var(--ink-2); cursor: pointer; }
+.anatomy-figure .anatomy-turns .turn:hover { color: var(--ink); background: var(--divider-soft); }
+.anatomy-figure .anatomy-turns .turn:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+/* the organ buttons are for the keyboard and screen readers; the list beside the
+   figure is the visible one. A focused button names its organ on the body. */
+.anatomy-figure .organ-buttons { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.anatomy-figure .anatomy-credit { margin: 2px 0 0; text-align: center; font-size: 10px; line-height: 1.35; color: var(--ink-2); }
+.anatomy-figure .anatomy-still { display: block; width: 100%; height: 100%; object-fit: contain; }
 .rail-list .noart { font-size: 10.5px; color: var(--ink-2); border: 1px solid var(--divider); border-radius: 3px; padding: 0 4px; margin-left: 6px; white-space: nowrap; }
 
 /* rail list (organs or functions) */
@@ -506,20 +501,6 @@
 .rail-list button.organ-row[data-attention="abnormal"] i { background: var(--observed-abnormal); border-color: var(--observed-abnormal); }
 .rail-list button.organ-row[data-attention="projected"] i { background: var(--projected-attention-bg); border-color: var(--projected-attention); }
 
-/* the figure: the state a selected organ has is the state it keeps */
-/* A state a figure has is a state it keeps: these come after `.selected`, so a
-   selected abnormal organ stays deep red and the selection shows as the ring on
-   its hit area instead. */
-.anatomy-figure .organ-fx.state-projected, .anatomy-figure .organ-fx.state-projected.frozen { opacity: 1; filter: var(--fx-amber); }
-.anatomy-figure .organ-fx.state-abnormal, .anatomy-figure .organ-fx.state-abnormal.frozen { opacity: 1; filter: var(--fx-danger); }
-.anatomy-figure .organ-hit.state-abnormal.selected { stroke: var(--observed-abnormal); stroke-width: 1.6; stroke-dasharray: 5 3; }
-.anatomy-figure .organ-hit.state-projected.selected { stroke: var(--projected-attention); stroke-width: 1.6; stroke-dasharray: 5 3; }
-
-/* A fixed marking with no stream behind it (the prescribing view's drug figure). */
-.anatomy-figure .organ-fx.mark-teal { opacity: 1; filter: var(--fx-teal); }
-.anatomy-figure .organ-fx.mark-amber { opacity: 1; filter: var(--fx-amber); }
-.anatomy-figure .organ-fx.mark-danger { opacity: 1; filter: var(--fx-danger); }
-
 /* ── report builder and the report document ─────────────────────────────
    The builder is the screen control; the article below it is what prints. */
 .report-builder { background: var(--surface); border: 1px solid var(--divider); border-radius: var(--radius);
@@ -572,7 +553,7 @@
 .report-chart figcaption { font-size: 11.5px; font-weight: 600; margin-bottom: 4px; }
 .report-chart .bigchart { display: block; width: 100%; height: auto; }
 .report-anatomy { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 18px 26px; margin-top: 12px; align-items: start; }
-.report-figure .anatomy-figure { max-height: 420px; }
+.report-figure .anatomy-stage { height: 420px; }
 .organ-notes { columns: 2; column-gap: 22px; }
 .organ-note { break-inside: avoid; margin-bottom: 8px; }
 .organ-note h4 { font-size: 12px; font-weight: 600; }
@@ -736,9 +717,8 @@
   .builder-actions { margin-left: 0; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .anatomy-figure .organ-fx.pulse { animation: none; }
   .tile.fresh .v, .row.fresh .v, .chart-pt .fresh-ring, .stat.run-flow i { animation: none; }
-  .anatomy-figure .organ-fx, .segmented button, .rail-list button, .tile, .row, .ind-row, .chip, .rail-list .bar i { transition: none; }
+  .segmented button, .rail-list button, .tile, .row, .ind-row, .chip, .rail-list .bar i { transition: none; }
 }
 
 /* ── print ──────────────────────────────────────────────────────────────
@@ -782,7 +762,7 @@
   /* the paper is narrower than the tablet breakpoint, so the overview says here
      what it looks like rather than inheriting a phone layout */
   .report-anatomy { grid-template-columns: 165px minmax(0, 1fr); gap: 6px 14px; margin-top: 6px; }
-  .report-figure .anatomy-figure { max-height: 205px; }
+  .report-figure .anatomy-stage { height: 205px; }
   .organ-notes { columns: 4; column-gap: 12px; }
   .organ-note { margin-bottom: 4px; }
   .organ-note h4 { font-size: 9.5px; }

@@ -14,48 +14,47 @@
     root.innerHTML =
       '<div class="shell"><div class="home">' +
         '<div class="home-lead">' +
-          '<h1 class="display">Two independent research demonstrations</h1>' +
-          '<p class="note">Oslian contains two separate research demonstrations. They use different cases, different ' +
-          'engines and different evidence. They are not two stages of one patient. No forecast reaches the ' +
-          'medication engine; on request it reads five measured values of the monitored patient and lists them. ' +
-          'Pick the one you want to look at.</p>' +
+          '<h1 class="display">Oslian research demo</h1>' +
+          '<p class="note">Two separate demonstrations with their own cases and engines. Pick one.</p>' +
         '</div>' +
         '<div class="workflow-cards">' +
           '<div class="wcard">' +
             '<div class="wcard-h"><span class="k">01</span><h2>Medication Safety</h2></div>' +
-            '<ul class="wcard-list">' +
+            '<p class="wcard-lead">Pick a case and see which drugs fit it and which are held for safety, with each drug\'s FDA label.</p>' +
+            '<details class="more"><summary>More details</summary><ul class="wcard-list">' +
               '<li>Illustrative case scenarios</li>' +
               '<li>Symbolic medication-safety engine</li>' +
               '<li>Drugs from NLM MED-RT and FDA labels</li>' +
               '<li>Independent of the forecast runtime</li>' +
               '<li>No automated prescribing</li>' +
-            '</ul>' +
+            '</ul></details>' +
             '<div class="wcard-foot">' +
               '<button class="btn primary" type="button" data-shell="go-rx">Explore medication safety</button>' +
             '</div>' +
           '</div>' +
           '<div class="wcard">' +
             '<div class="wcard-h"><span class="k">02</span><h2>Monitoring</h2></div>' +
-            '<ul class="wcard-list">' +
+            '<p class="wcard-lead">Watch a synthetic patient\'s values arrive, organ by organ, with the model\'s forecasts.</p>' +
+            '<details class="more"><summary>More details</summary><ul class="wcard-list">' +
               '<li>Live synthetic FHIR R4 stream, not a hospital connection</li>' +
               '<li>Retrospective replay of a deidentified public eICU demo case</li>' +
               '<li>Anatomy and clinical-function navigation with a full chart for every signal</li>' +
               '<li>42 forecast cells that were frozen and then replicated on external hospital databases</li>' +
               '<li>A forecast every 6 hours of stay; points only, no interval; no clinical alerts</li>' +
-            '</ul>' +
+            '</ul></details>' +
             '<div class="wcard-foot">' +
               '<button class="btn primary" type="button" data-shell="go-stream">Open monitoring</button>' +
             '</div>' +
           '</div>' +
         '</div>' +
         '<div class="home-foot">' +
-          '<div><div class="h-sec">Guided demo</div>' +
+          '<button class="btn" type="button" data-shell="start-guided">Start guided demo</button>' +
+          '<details class="more"><summary>What the guided demo does</summary>' +
           '<p class="note">Walks both chapters in order: the medication-safety method first, then the synthetic ' +
           'FHIR stream. The change of case and model pathway between them is disclosed and has to be ' +
-          'acknowledged.</p></div>' +
-          '<button class="btn" type="button" data-shell="start-guided">Start guided demo</button>' +
+          'acknowledged. No forecast reaches the medication engine; on request it reads five measured values ' +
+          'of the monitored patient and lists them. This page loads no model and opens no stream.</p></details>' +
         '</div>' +
-        '<p class="note home-note">This page loads no model and opens no stream. Nothing runs until you choose a workflow.</p>' +
       '</div></div>';
   }
 

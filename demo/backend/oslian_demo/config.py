@@ -58,7 +58,7 @@ REPO_ROOT = BACKEND_DIR.parent                         # the checkout root
 FRONTEND_DIR = REPO_ROOT / "frontend"
 CSS_DIR = FRONTEND_DIR / "css"
 JS_DIR = FRONTEND_DIR / "js"
-ANATOMY_ASSETS_DIR = FRONTEND_DIR / "assets" / "anatomy-motion"
+ANATOMY_ASSETS_DIR = FRONTEND_DIR / "assets" / "anatomy-3d"
 
 MEDICATION_DIR = PACKAGE_DIR / "medication"
 MEDICATION_DATA_DIR = MEDICATION_DIR / "data"
