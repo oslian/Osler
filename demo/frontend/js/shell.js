@@ -8,55 +8,74 @@
 
   function el(id) { return document.getElementById(id); }
 
+  function workflowRow(n, title, lead, details, action, label) {
+    return '<li class="wrow">' +
+      '<span class="k">' + n + '</span>' +
+      '<div><h2>' + title + '</h2><p>' + lead + '</p>' +
+        '<details class="more"><summary>More details</summary><ul class="wcard-list">' +
+          details.map(function (d) { return '<li>' + d + '</li>'; }).join('') +
+        '</ul></details></div>' +
+      '<button class="btn" type="button" data-shell="' + action + '">' + label + '</button>' +
+    '</li>';
+  }
+
+  /* Home is static, so it is written once; the 3D body on it is the same figure
+   * Monitoring and the drug view draw, unlit, and picking an organ opens
+   * Monitoring at that organ. It loads the organ map, never a forecast model. */
   function renderHome() {
     var root = el('view-home');
-    if (!root) return;
+    if (!root || root.firstChild) return;
     root.innerHTML =
-      '<div class="shell"><div class="home">' +
-        '<div class="home-lead">' +
-          '<h1 class="display">Two independent research demonstrations</h1>' +
-          '<p class="note">Oslian contains two separate research demonstrations. They use different cases, different ' +
-          'engines and different evidence. They are not two stages of one patient. No forecast reaches the ' +
-          'medication engine; on request it reads five measured values of the monitored patient and lists them. ' +
-          'Pick the one you want to look at.</p>' +
-        '</div>' +
-        '<div class="workflow-cards">' +
-          '<div class="wcard">' +
-            '<div class="wcard-h"><span class="k">01</span><h2>Medication Safety</h2></div>' +
-            '<ul class="wcard-list">' +
-              '<li>Illustrative case scenarios</li>' +
-              '<li>Symbolic medication-safety engine</li>' +
-              '<li>Drugs from NLM MED-RT and FDA labels</li>' +
-              '<li>Independent of the forecast runtime</li>' +
-              '<li>No automated prescribing</li>' +
-            '</ul>' +
-            '<div class="wcard-foot">' +
-              '<button class="btn primary" type="button" data-shell="go-rx">Explore medication safety</button>' +
-            '</div>' +
+      '<div class="shell"><div class="home"><div class="home-split">' +
+        '<div class="home-main">' +
+          '<div class="home-lead">' +
+            '<h1 class="display">Medication safety rules and organ-by-organ forecasts, on research cases</h1>' +
+            '<p class="home-sub">Two separate demonstrations, each with its own cases and engine. Nothing here is a diagnosis or a treatment recommendation.</p>' +
           '</div>' +
-          '<div class="wcard">' +
-            '<div class="wcard-h"><span class="k">02</span><h2>Monitoring</h2></div>' +
-            '<ul class="wcard-list">' +
-              '<li>Live synthetic FHIR R4 stream, not a hospital connection</li>' +
-              '<li>Retrospective replay of a deidentified public eICU demo case</li>' +
-              '<li>Anatomy and clinical-function navigation with a full chart for every signal</li>' +
-              '<li>42 forecast cells that were frozen and then replicated on external hospital databases</li>' +
-              '<li>A forecast every 6 hours of stay; points only, no interval; no clinical alerts</li>' +
-            '</ul>' +
-            '<div class="wcard-foot">' +
-              '<button class="btn primary" type="button" data-shell="go-stream">Open monitoring</button>' +
-            '</div>' +
+          '<ol class="workflow-list">' +
+            workflowRow('01', 'Medication Safety',
+              'Pick a case and see which drugs fit it and which are held for safety, with each drug\'s FDA label',
+              ['Illustrative case scenarios', 'Symbolic medication-safety engine',
+               'Drugs from NLM MED-RT and FDA labels', 'Independent of the forecast runtime', 'No automated prescribing'],
+              'go-rx', 'Explore medication safety') +
+            workflowRow('02', 'Monitoring',
+              'Watch a synthetic patient\'s values arrive, organ by organ, with the model\'s forecasts',
+              ['Live synthetic FHIR R4 stream, not a hospital connection',
+               'Retrospective replay of a deidentified public eICU demo case',
+               'Anatomy and clinical-function navigation with a full chart for every signal',
+               '42 forecast cells that were frozen and then replicated on external hospital databases',
+               'A forecast every 6 hours of stay; points only, no interval; no clinical alerts'],
+              'go-stream', 'Open monitoring') +
+          '</ol>' +
+          '<div class="home-foot">' +
+            '<button class="btn primary" type="button" data-shell="start-guided">Start guided demo</button>' +
+            '<details class="more"><summary>What the guided demo does</summary>' +
+            '<p class="note">Walks both chapters in order: the medication-safety method first, then the synthetic ' +
+            'FHIR stream. The change of case and model pathway between them is disclosed and has to be ' +
+            'acknowledged. No forecast reaches the medication engine; on request it reads five measured values ' +
+            'of the monitored patient and lists them. This page loads no forecast model and opens no stream.</p></details>' +
           '</div>' +
         '</div>' +
-        '<div class="home-foot">' +
-          '<div><div class="h-sec">Guided demo</div>' +
-          '<p class="note">Walks both chapters in order: the medication-safety method first, then the synthetic ' +
-          'FHIR stream. The change of case and model pathway between them is disclosed and has to be ' +
-          'acknowledged.</p></div>' +
-          '<button class="btn" type="button" data-shell="start-guided">Start guided demo</button>' +
-        '</div>' +
-        '<p class="note home-note">This page loads no model and opens no stream. Nothing runs until you choose a workflow.</p>' +
-      '</div></div>';
+        '<figure class="home-body"><div id="homeAnatomy"></div>' +
+          '<figcaption>Drag to turn the body; pick an organ to open Monitoring there</figcaption></figure>' +
+      '</div></div></div>';
+    mountHomeBody();
+  }
+
+  function mountHomeBody() {
+    var host = el('homeAnatomy');
+    var organs = fetch('/api/model/anatomy', { headers: { Accept: 'application/json' } })
+      .then(function (r) { if (!r.ok) throw new Error('anatomy ' + r.status); return r.json(); });
+    Promise.all([import('/static/js/stream/anatomy.js'), organs])
+      .then(function (loaded) { loaded[0].buildAnatomy(host, loaded[1].organs, openOrgan); })
+      .catch(function () {
+        host.innerHTML = '<p class="note">The 3D body could not be loaded; both workflows above work without it.</p>';
+      });
+  }
+
+  function openOrgan(organId) {
+    setView('stream');
+    if (window.OslianStream && window.OslianStream.showOrgan) window.OslianStream.showOrgan(organId);
   }
 
   function setView(name) {
@@ -66,7 +85,6 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-current', on ? 'true' : 'false');
     });
-    if (name === 'home') renderHome();
     if (name === 'stream' && window.OslianStream) window.OslianStream.open();
   }
 

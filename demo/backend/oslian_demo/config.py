@@ -35,6 +35,7 @@ Environment variables (all optional; see ``.env.example``):
     OSLIAN_AUDIT_DB                 SQLite access audit ledger  (var/oslian_audit.sqlite3)
     OSLIAN_TRUSTED_PROXY            address of the TLS proxy in front; only it may name the client's address and scheme  (none)
     OSLIAN_EXTERNAL_LLM             on|off: may text leave for OpenAI/Gemini   (on without auth, off with oidc)
+    OSLIAN_ALLOWED_ORIGINS          comma-separated loopback origins whose pages may call /api/ (none; refused with oidc)
     OSLIAN_EPIC_PRIVATE_KEY_PEM     referenced by name only; never read here
     LLM_PROVIDER                    openai|gemini               (openai)
     OPENAI_API_KEY / OPENAI_MODEL   Medication Safety chat and free-text parsing
@@ -57,7 +58,7 @@ REPO_ROOT = BACKEND_DIR.parent                         # the checkout root
 FRONTEND_DIR = REPO_ROOT / "frontend"
 CSS_DIR = FRONTEND_DIR / "css"
 JS_DIR = FRONTEND_DIR / "js"
-ANATOMY_ASSETS_DIR = FRONTEND_DIR / "assets" / "anatomy-motion"
+ANATOMY_ASSETS_DIR = FRONTEND_DIR / "assets" / "anatomy-3d"
 
 MEDICATION_DIR = PACKAGE_DIR / "medication"
 MEDICATION_DATA_DIR = MEDICATION_DIR / "data"
@@ -114,10 +115,19 @@ class AppConfig:
     session_secret: str = ""
     required_group: str = ""
     trusted_proxy: str = ""
+    allowed_origins: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.auth not in ("off", "oidc"):
             raise ValueError(f"OSLIAN_AUTH must be off or oidc, not {self.auth!r}")
+        # Another local page (the 3D body view) may call the API, but only on this computer and never with sign-in:
+        # a signed-in user's cookie must not answer another site's page.
+        if self.allowed_origins and self.auth != "off":
+            raise ValueError("OSLIAN_ALLOWED_ORIGINS is for a demo without sign-in; leave it empty with OSLIAN_AUTH=oidc")
+        for origin in self.allowed_origins:
+            parts = urlsplit(origin)
+            if parts.scheme not in ("http", "https") or not is_loopback(parts.hostname or "") or parts.path or origin.endswith("/"):
+                raise ValueError(f"OSLIAN_ALLOWED_ORIGINS: {origin!r} is not an origin on this computer")
         if self.idle_minutes < 1:
             raise ValueError("OSLIAN_IDLE_MINUTES must be at least 1")
         if self.auth == "off":
@@ -157,4 +167,5 @@ class AppConfig:
                    oidc_client_secret=env.get("OSLIAN_OIDC_CLIENT_SECRET", ""),
                    session_secret=env.get("OSLIAN_SESSION_SECRET", ""),
                    required_group=env.get("OSLIAN_OIDC_REQUIRED_GROUP", ""),
-                   trusted_proxy=env.get("OSLIAN_TRUSTED_PROXY", ""))
+                   trusted_proxy=env.get("OSLIAN_TRUSTED_PROXY", ""),
+                   allowed_origins=tuple(o.strip() for o in env.get("OSLIAN_ALLOWED_ORIGINS", "").split(",") if o.strip()))

@@ -235,7 +235,7 @@ class InlineDetailWiringTests(unittest.TestCase):
         self.assertNotRegex(phone, r"\.detail-chart[^{]*\{[^}]*min-width")
         self.assertNotRegex(STREAM_CSS, r"\.bigchart[^{]*\{[^}]*min-width")
         self.assertIn(".detail-head, .detail-grid, .detail-chart, .detail-actions, .detail-prov "
-                      "{ padding-left: 10px; padding-right: 10px; }", phone)
+                      "{ padding-left: 8px; padding-right: 8px; }", phone)
 
 
 class OtherChartsUnchangedTests(unittest.TestCase):

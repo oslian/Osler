@@ -4,7 +4,7 @@ import json
 import re
 import unittest
 
-from oslian_demo.config import (ANATOMY_ASSETS_DIR, CSS_DIR, FIXTURE_DIR, FRONTEND_DIR, JS_DIR,
+from oslian_demo.config import (CSS_DIR, FIXTURE_DIR, FRONTEND_DIR, JS_DIR,
                                 PACKAGE_DIR)
 
 HTML = (FRONTEND_DIR / "index.html").read_text(encoding="utf-8")
@@ -45,9 +45,7 @@ def _grid_columns(view, metric_open, report_open=False):
             if (specificity, order) >= best:
                 winner, best = value.strip(), (specificity, order)
     return winner
-ANATOMY_ASSETS = ANATOMY_ASSETS_DIR
-ORGAN_LAYOUT = json.loads((ANATOMY_ASSETS / "organ-layout.json").read_text(encoding="utf-8"))
-ORGAN_SOURCES = json.loads((ANATOMY_ASSETS / "organs" / "SOURCES.json").read_text(encoding="utf-8"))
+SCENE_JS = (JS_DIR / "stream" / "anatomy-scene.js").read_text(encoding="utf-8")
 
 
 class StreamUiContractTests(unittest.TestCase):
@@ -246,7 +244,7 @@ class StreamUiContractTests(unittest.TestCase):
             self.assertEqual(_grid_columns(view, metric_open=True), expected,
                              f"{view} with a chart open")
         # and with no chart open the rail keeps its full width where it is shown
-        self.assertEqual(_grid_columns("anatomy", metric_open=False), "372px minmax(0, 1fr)")
+        self.assertEqual(_grid_columns("anatomy", metric_open=False), "minmax(400px, 42%) minmax(0, 1fr)")
         self.assertEqual(_grid_columns("data", metric_open=False), "minmax(0, 1fr)")
         # a report is a document: it takes the width from every view, chart open or not
         for view in ("anatomy", "functions", "data", "ward"):
@@ -261,95 +259,25 @@ class StreamUiContractTests(unittest.TestCase):
         self.assertIn("mouseenter", anatomy)
         self.assertIn("organ-pill", anatomy)
         self.assertIn("prefers-reduced-motion", STREAM_CSS)
-        self.assertIn("organ-pulse", STREAM_CSS)
-        self.assertIn(".stream-main.paused .anatomy-figure .organ-fx.pulse", STREAM_CSS)
-        self.assertNotRegex(anatomy, r"perfusion|acid_base|coagulation|inflammatory", "no functional system drawn as organ")
+        self.assertNotRegex(anatomy + SCENE_JS, r"perfusion|acid_base|coagulation|inflammatory", "no functional system drawn as organ")
         self.assertIn("max-width: 1023px", STREAM_CSS)          # organ selector on small screens
         self.assertIn("overflow-x: auto", STREAM_CSS)
 
-    def test_organ_geometry_lives_only_in_the_layout_manifest(self):
-        """The renderer must not carry organ coordinates of its own."""
-        anatomy = MODULES["anatomy.js"]
-        self.assertIn("organ-layout.json", anatomy)
-        # no path data and no hard-coded organ id table in the renderer
-        self.assertNotRegex(anatomy, r'<path d="M\d', "no organ geometry hard-coded in the renderer")
-        for organ in ("kidneys", "liver", "lungs", "heart", "pancreas", "spleen", "brain", "intestines"):
-            self.assertNotIn(f"  {organ}:", anatomy)
-        self.assertIn("layout.frame.viewBox", anatomy)
-        self.assertIn("sp.transform", anatomy)
-
-    def test_layout_manifest_covers_every_canonical_organ_with_patient_laterality(self):
-        self.assertEqual(ORGAN_LAYOUT["schema"], "oslian.organ-layout.v1")
-        self.assertEqual(ORGAN_LAYOUT["frame"]["laterality"], "patient")
-        entries = ORGAN_LAYOUT["organs"]
-        ids = {o["organ"] for o in entries}
-        canonical = {"heart", "blood_vessels", "lungs", "kidneys", "liver", "pancreas", "stomach",
-                     "intestines", "thyroid", "adrenal_glands", "bone_marrow", "spleen", "brain",
-                     "skeletal_muscle"}
-        self.assertEqual(ids, canonical, "every canonical organ is present and nothing else is")
-        for o in entries:
-            self.assertIn(o["side"], {"patient_left", "patient_right", "midline", "bilateral"})
-            self.assertNotRegex(o["organ"], r"perfusion|acid_base|coagulation|inflammatory|metabolic")
-            if o["visual_asset_missing"]:
-                self.assertIsNone(o["art"], f"{o['organ']} has no asset, so it draws nothing")
-                self.assertIsNone(o["fx"], f"{o['organ']} has no asset, so it highlights nothing")
-        # the paired organs each carry one container per side
-        for organ in ("kidneys", "adrenal_glands"):
-            sides = sorted(o["side"] for o in entries if o["organ"] == organ)
-            self.assertEqual(sides, ["patient_left", "patient_right"], organ)
-
-    def test_organ_placement_is_translation_and_uniform_scale_only(self):
-        """No stretch, no shear, no warp: every sprite transform is translate + one scale."""
-        allowed = re.compile(r"^(?:translate\(-?[\d.]+,0\) scale\(-1,1\) )?"
-                             r"translate\(-?[\d.]+,-?[\d.]+\) scale\([\d.]+\)$")
-        seen = 0
-        for o in ORGAN_LAYOUT["organs"]:
-            for sp in (o["art"], o["fx"]):
-                if not sp:
-                    continue
-                self.assertRegex(sp["transform"], allowed, f"{o['organ']} {o['side']}")
-                seen += 1
-        self.assertGreaterEqual(seen, 12)
-
-    def test_baseplate_display_variants_keep_every_source_path(self):
-        """The native simplified organ outlines are hidden for display, never deleted."""
-        source = (ANATOMY_ASSETS / "body-ladyofhats-handfix.svg").read_text(encoding="utf-8")
-        suppressed = ORGAN_LAYOUT["baseplate"]["suppressed_native_shapes"]
-        self.assertTrue(suppressed)
-        source_paths = len(re.findall(r"<(?:\w+:)?path", source))
-        for key in ("back", "front", "vessels"):
-            text = (ANATOMY_ASSETS / ORGAN_LAYOUT["baseplate"][key]).read_text(encoding="utf-8")
-            self.assertEqual(len(re.findall(r"<(?:\w+:)?path", text)), source_paths,
-                             f"{key} variant must keep every source path")
-            for element_id in suppressed:
-                self.assertIn(f'id="{element_id}"', text, f"{element_id} must still exist in {key}")
+    def test_organ_geometry_lives_only_in_the_built_body(self):
+        """Neither module carries organ coordinates or decides which part draws an organ."""
+        for name, source in (("anatomy.js", MODULES["anatomy.js"]), ("anatomy-scene.js", SCENE_JS)):
+            self.assertNotRegex(source, r"kidney\$|Spleen|vena cava|bronch", f"{name} picks source meshes itself")
+        self.assertIn("body.json", SCENE_JS)
+        self.assertIn("m.positions", SCENE_JS)
+        self.assertIn("import('./anatomy-scene.js')", MODULES["anatomy.js"], "the 3D scene loads lazily")
 
     def test_organ_response_never_moves_an_organ(self):
-        """A state may change opacity and filter; it may not touch a transform."""
-        css = re.sub(r"/\*.*?\*/", "", STREAM_CSS, flags=re.S)
-        for rule in re.findall(r"\.anatomy-host \.organ-fx[^{]*\{([^}]*)\}", css):
-            self.assertNotIn("transform", rule, "an organ response must not move the organ")
-        # the update pass may set classes and aria state; it may never set a transform
-        anatomy = MODULES["anatomy.js"]
-        update_body = anatomy[anatomy.index("    update(state) {"):]
+        """A state changes an organ's colour, opacity and glow; it never moves it."""
+        paint = SCENE_JS[SCENE_JS.index("    paint(styles) {"):SCENE_JS.index("    place(id) {")]
+        for word in ("position", "rotation", "scale"):
+            self.assertNotIn(f".{word}", paint, f"the paint pass must not touch {word}")
+        update_body = MODULES["anatomy.js"][MODULES["anatomy.js"].index("    update(state) {"):]
         self.assertNotIn("transform", update_body, "the response pass must not touch any transform")
-
-    def test_every_drawn_organ_asset_is_an_anterior_view(self):
-        """The figure faces the viewer, so no organ may be drawn from a lateral view."""
-        drawn = {sp["asset"] for o in ORGAN_LAYOUT["organs"] for sp in (o["art"], o["fx"])
-                 if sp and not sp["asset"].startswith("body-")}
-        self.assertIn("brain-anterior.svg", drawn)
-        self.assertNotIn("brain.svg", drawn)
-        views = {e["file"]: e["view"] for e in ORGAN_SOURCES}
-        for asset in drawn:
-            self.assertIn(asset, views, f"{asset} must carry a SOURCES entry")
-            self.assertEqual(views[asset], "anterior",
-                             f"{asset} is a {views[asset]} view and cannot sit in a front-facing figure")
-            self.assertTrue((ANATOMY_ASSETS / "organs" / asset).exists(), asset)
-        # an asset SOURCES marks unused must not be drawn anywhere
-        for e in ORGAN_SOURCES:
-            if not e["used"]:
-                self.assertNotIn(e["file"], drawn, f"{e['file']} is marked unused")
 
     def test_a_reload_restores_the_organ_states_from_the_server_snapshot(self):
         """Refreshing mid-stream must not go dark: the snapshot carries organ routing."""
@@ -861,7 +789,7 @@ class ReportContractTests(unittest.TestCase):
         self.assertIn("report.scope === 'selected' && report.indicators.includes(r.variable)", self.REPORT)
 
     def test_the_anatomy_overview_is_the_same_figure_on_the_frozen_states(self):
-        self.assertIn("buildAnatomy(host, S.anatomy.organs, S.organLayout", self.REPORT)
+        self.assertIn("buildAnatomy(host, S.anatomy.organs, () => {}, { still: true })", self.REPORT)
         self.assertIn("attention: S.report.frozen.organs", self.REPORT)
         self.assertIn("No current observed result outside supplied range", self.REPORT)
         self.assertIn("It is not a diagnosis and states nothing about an organ's condition.", self.REPORT)
@@ -890,27 +818,20 @@ class AnatomyAttentionContractTests(unittest.TestCase):
 
     def test_the_figure_draws_three_different_states(self):
         anatomy = MODULES["anatomy.js"]
-        # the four responses are named once and built per figure under its own ids
-        self.assertIn("const RESPONSES = {", anatomy)
-        for name in ("teal:", "oxide:", "amber:", "danger:"):
-            self.assertIn(name, anatomy, name)
-        self.assertIn("fx(`${prefix}-fx-${name}`", anatomy)
         self.assertIn("cls.push('state-abnormal')", anatomy)
         self.assertIn("cls.push('state-projected')", anatomy)
         self.assertIn("cls.push('state-active')", anatomy)
-        # each state names its own custom property; the id behind it belongs to the
-        # figure that defined it, so the stylesheet can never point at another figure
-        for selector, prop in (("state-abnormal", "--fx-danger"), ("state-projected", "--fx-amber"),
-                               ("state-active", "--fx-teal")):
-            self.assertRegex(STREAM_CSS, rf"\.organ-fx\.{selector}[^{{]*\{{[^}}]*var\({prop}\)", selector)
+        # each state is drawn in its own colour, the same three the drug view uses
+        self.assertIn("const STATE_TONE = { 'state-abnormal': 'danger', 'state-projected': 'amber', 'state-active': 'teal' };",
+                      anatomy)
+        self.assertIn("const TONES = { danger: 0x8c1d18, amber: 0xb4822e, teal: 0x27645e };", SCENE_JS)
 
     def test_a_selected_organ_keeps_the_state_it_has(self):
-        # the selection ring is drawn on the hit area; the abnormal wash is not replaced by it
-        declarations = re.sub(r"/\*.*?\*/", "", STREAM_CSS, flags=re.S)
-        selected = declarations.index(".anatomy-figure .organ-fx.selected")
-        abnormal = declarations.index(".anatomy-figure .organ-fx.state-abnormal")
-        self.assertGreater(abnormal, selected, "the abnormal wash must win over the selection wash")
-        self.assertIn(".anatomy-figure .organ-hit.state-abnormal.selected", declarations)
+        # one state at a time, worst first; selection is a separate glow on top of it
+        update_body = MODULES["anatomy.js"][MODULES["anatomy.js"].index("    update(state) {"):]
+        self.assertLess(update_body.index("state-abnormal"), update_body.index("cls.push('selected')"))
+        self.assertIn("organ.style.selected ? 0.22 : 0", SCENE_JS)
+        self.assertIn("style.tone ? TONES[style.tone] : rest", SCENE_JS)
 
     def test_the_rail_puts_an_abnormal_organ_first_and_says_why(self):
         render = MODULES["render.js"]

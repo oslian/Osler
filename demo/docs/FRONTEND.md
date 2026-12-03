@@ -21,10 +21,11 @@ frontend/
     report.js    the report builder and the printed research report.
     ward.js      Ward order: the multi-patient reading order, observations only.
     scores.js    Scorecard: this stream's past forecasts against what was measured.
-    anatomy.js   builds the figure from organ-layout.json and applies organ state.
+    anatomy.js   the anatomy figure: one button per organ carrying its state.
+    anatomy-scene.js  the 3D body (three.js) that draws those states; loaded lazily.
     render.js    all DOM writing. Pure functions of the store.
     main.js      lifecycle: boot, SSE wiring, controls, navigation, deep links.
-  assets/anatomy-motion/   the baseplate, the organ artwork and the layout manifest
+  assets/anatomy-3d/       body.json and body.bin, built by scripts/build_anatomy_3d.py
 ```
 
 Flask serves this tree at `/static`, so `frontend/css/app.css` is
@@ -189,14 +190,14 @@ on purpose, in code, in copy and in tests:
 `store.js`, with `organAttentionMap()` and `organsByAttention()` over it. It
 aggregates an organ's indicators into a state — `abnormal` (a current result
 outside a supplied range), else `projected`, else `new`, else `observed`, else
-`none` — plus the counts and the indicator ids behind it. The organ rail sorts
-by that state and says which indicators put the organ there; the figure draws
-it (`fxDanger`, `fxAmber`, the existing teal pulse) without moving or
-reshaping any artwork, and a selected organ keeps the state it has because the
-selection ring is drawn on the hit area, not on the wash; the organ workspace
+`none` — plus the counts and the indicator ids behind it. The organ rail lists
+only the organs that are `abnormal` or `projected`, in that order, says which
+indicators put each one there, and folds the rest under one disclosure: on
+Anatomy the 3D body itself is the navigator, in the large sticky column. The 3D figure colours
+the organ by it (deep red, amber, the teal pulse), and a selected organ keeps the
+state it has because selection is a separate glow drawn on top; the organ workspace
 orders its indicators by it; the printed anatomy overview reads the frozen copy
-of it. The response filters are defined once for the document
-(`ensureFilters()`), because the page and the report both reference them by id.
+of it as a still picture of the same scene.
 
 A shared head that declined to move (`fallback_reason:
 shared_jepa_head_abstained`, status `persistence`) is shown everywhere as
@@ -291,8 +292,8 @@ weak case on all three:
 
 Against that, the costs are concrete: a build step where there is none today (and
 the demo currently runs offline with no toolchain at all); a second rendering
-model layered over `anatomy.js`, which manipulates a large SVG scene graph
-directly and would need an escape hatch on day one; and re-verification of the
+model layered over `anatomy.js`, whose three.js scene is imperative and
+would need an escape hatch on day one; and re-verification of the
 locked anatomy behaviour — organ placement, the pulse timers, the live/anchor
 isolation — all of which are currently pinned by source-level contract tests that
 read these exact files.

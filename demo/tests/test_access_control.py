@@ -70,6 +70,16 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual((behind["trusted_proxy"], behind["trusted_proxy_count"]), ("10.0.0.2", 1))
         self.assertEqual(behind["trusted_proxy_headers"], {"x-forwarded-for", "x-forwarded-proto"})
 
+    def test_other_pages_may_call_only_from_this_computer_and_never_with_sign_in(self):
+        origins = AppConfig.from_env({"OSLIAN_ALLOWED_ORIGINS": "http://127.0.0.1:8025, http://localhost:8025"}).allowed_origins
+        self.assertEqual(origins, ("http://127.0.0.1:8025", "http://localhost:8025"))
+        self.assertEqual(AppConfig.from_env({}).allowed_origins, ())
+        for bad in ("https://example.org", "http://10.0.0.5:8025", "http://127.0.0.1:8025/", "127.0.0.1:8025"):
+            with self.assertRaises(ValueError, msg=bad):
+                AppConfig.from_env({"OSLIAN_ALLOWED_ORIGINS": bad})
+        with self.assertRaises(ValueError):
+            AppConfig.from_env({**OIDC, "OSLIAN_ALLOWED_ORIGINS": "http://127.0.0.1:8025"})
+
     def test_text_leaves_for_an_outside_model_only_when_allowed(self):
         self.assertTrue(external_llm_allowed({}))
         self.assertFalse(external_llm_allowed({"OSLIAN_AUTH": "oidc"}))
@@ -278,6 +288,20 @@ class LocalDemoTests(unittest.TestCase):
         self.assertEqual([(r["actor"], r["action"], r["path"], r["patient_id"], r["status"]) for r in rows],
                          [("local-demo", "GET", "/api/patients/p-404/state", "p-404", 404)],
                          "pages and static files are not audited, and the query string is not kept")
+
+    def test_only_a_listed_page_may_read_the_api(self):
+        app = create_app(AppConfig.from_env({"OSLIAN_STREAM_DB": ":memory:", "OSLIAN_ALLOWED_ORIGINS": "http://127.0.0.1:8025"}))
+        self.addCleanup(app.extensions["oslian_stream"].close)
+        client = app.test_client()
+        listed = client.options("/api/analyze", headers={"Origin": "http://127.0.0.1:8025",
+                                                         "Access-Control-Request-Method": "POST"})
+        self.assertEqual(listed.headers["Access-Control-Allow-Origin"], "http://127.0.0.1:8025")
+        self.assertEqual(listed.headers["Access-Control-Allow-Headers"], "Content-Type")
+        self.assertIn("Origin", listed.headers["Vary"])
+        for origin in ("http://127.0.0.1:9999", "https://example.org"):
+            self.assertNotIn("Access-Control-Allow-Origin", client.get("/api/cases", headers={"Origin": origin}).headers)
+        self.assertNotIn("Access-Control-Allow-Origin", self.client.get("/api/cases", headers={"Origin": "http://127.0.0.1:8025"}).headers)
+        self.assertNotIn("Access-Control-Allow-Origin", client.get("/", headers={"Origin": "http://127.0.0.1:8025"}).headers)
 
     def test_headers(self):
         api = self.client.get("/api/demo-streams/sources")

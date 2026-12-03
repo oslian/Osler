@@ -312,9 +312,9 @@ export function renderReport(host) {
  *  around it does not throw the figure away and build another. */
 export function mountReportAnatomy() {
   const host = document.getElementById('reportAnatomy');
-  if (!host || !S.anatomy || !S.organLayout || !S.report) return;
+  if (!host || !S.anatomy || !S.report) return;
   if (host.dataset.snapshot === S.report.id && host.firstChild) return;
-  const figure = buildAnatomy(host, S.anatomy.organs, S.organLayout, () => {});
+  const figure = buildAnatomy(host, S.anatomy.organs, () => {}, { still: true });
   figure.update({ selected: null, byOrgan: {}, organEvents: {}, streamNow: null,
     runtimeProducing: false, frozen: true, paused: true, attention: S.report.frozen.organs });
   host.dataset.snapshot = S.report.id;

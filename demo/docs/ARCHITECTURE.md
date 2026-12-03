@@ -185,22 +185,22 @@ that fails is swallowed, so logging can never break the stream.
 
 ## Anatomy assets
 
-The figure is a baseplate plus a placement manifest, never hand-drawn shapes.
+The figure is a 3D body built from published anatomy, never hand-drawn shapes.
 
-- **Baseplate** — the accepted hand-fixed LadyofHats figure. Three generated
-  display variants (`.back`, `.front`, `.vessels`) differ **only** in `display`
-  flags, so organs can sit between the veins and the arteries.
-- **Placement** — `frontend/assets/anatomy-motion/organ-layout.json`.
-  `frontend/js/stream/anatomy.js` never computes a position: it reads each
-  sprite's transform, clip and hit box from the manifest. Placement is
-  translation plus uniform scale only; a paired organ is reflected about its own
-  centre line.
-- **Response** — a second clipped copy of the same artwork, tinted by an SVG
-  filter that blurs the alpha and cuts the shape back out, so it reads as a halo
-  and never repaints the organ. Only opacity and filter change.
-- **Provenance** — `PROVENANCE.json` is the record of record for the directory,
-  `organs/SOURCES.json` the per-organ record including each asset's view
-  (`anterior` / `lateral`) and whether it is drawn. A contract test refuses any
-  non-anterior asset in the drawn set.
+- **Meshes** — BodyParts3D (CC BY 4.0) as packed by github.com/ashemag/human-atlas
+  at a pinned commit. `scripts/build_anatomy_3d.py` keeps one merged mesh per
+  canonical organ plus the skin and writes `frontend/assets/anatomy-3d/body.json`
+  and `body.bin`. Which source meshes stand for an organ is decided there and only
+  there; a stand-in says so in the organ's note (the lungs are drawn as the
+  airways, most of the liver is missing, bone marrow is drawn as the marrow-bearing
+  bones). An organ the model lacks (the thyroid) is listed under `missing`: it keeps
+  its button and its events, and nothing is drawn for it.
+- **Figure** — `frontend/js/stream/anatomy.js` builds one button per organ and
+  writes each organ's state on it (classes and accessible name).
+  `anatomy-scene.js` loads three.js (pinned by integrity hash in the import map)
+  and the meshes, and colours each organ from those classes. It decides nothing.
+  Without WebGL the figure says so and the buttons still work.
+- **Report** — the printed report draws the same figure once and keeps a still
+  picture of it.
 
-To change a position, edit the manifest — never the renderer.
+To change which part draws an organ, edit the build script and rebuild.

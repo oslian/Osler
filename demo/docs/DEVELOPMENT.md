@@ -101,14 +101,17 @@ mode `ForecastRuntime` compares it with the API and refuses to run if they diffe
 
 ## Anatomy assets
 
-Do not edit `frontend/js/stream/anatomy.js` to move an organ. Positions live in
-`frontend/assets/anatomy-motion/organ-layout.json`.
+`frontend/assets/anatomy-3d/` is generated. To change which source meshes draw an
+organ, edit `ORGANS` in `scripts/build_anatomy_3d.py` and rebuild from a
+human-atlas checkout at the pinned commit:
 
-When adding, replacing or removing anything under `frontend/assets/anatomy-motion/`,
-update `PROVENANCE.json` (the directory's record of record) and, for an organ
-illustration, `organs/SOURCES.json`. A licence is recorded per asset, never per
-collection, and a recommended credit line is kept even where the licence does not
-compel one.
+```bash
+git clone https://github.com/ashemag/human-atlas.git /tmp/human-atlas
+git -C /tmp/human-atlas checkout 1c38bf35c254a891200d3cedecfd57abebe83d8d
+python scripts/build_anatomy_3d.py /tmp/human-atlas
+```
+
+The geometry is CC BY 4.0: keep the credit line the figure shows.
 
 ## Browser notes
 

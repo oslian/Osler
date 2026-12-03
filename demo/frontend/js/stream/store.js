@@ -17,7 +17,7 @@ export const S = {
   capabilities: null,
   health: null,
   anatomy: null,
-  organLayout: null,      // /static/assets/anatomy-motion/organ-layout.json
+  anatomyMissing: [],     // canonical organs the 3D body cannot draw (body.json "missing")
   functions: null,
   variables: {},          // variable -> latest state
   series: {},             // variable -> [{effective_time, value, ...}] (live head)
@@ -42,6 +42,7 @@ export const S = {
   chartWindow: 'recent',  // recent | full
   chartHorizons: null,    // null = all, else Set of horizon hours
   showSecondary: false,
+  moreOpen: {},           // "More details" folds the reader opened, kept across re-renders
   // Signals & forecasts (the single-patient indicator list)
   dataQuery: '',
   dataSort: 'attention',  // attention | organ | name | latest | age
@@ -72,14 +73,9 @@ export const S = {
 
 const FEED_CAP = 40;
 
-/** Canonical organs the layout manifest carries with no detailed vector asset.
+/** Canonical organs the 3D body cannot draw (scripts/build_anatomy_3d.py records them).
  *  Their events are kept and counted; nothing is drawn for them. */
-export function organWithoutAsset(id) {
-  if (!S.organLayout) return false;
-  return S.organLayout.organs.some((o) => o.organ === id && o.visual_asset_missing);
-}
-export const missingAssetOrgans = () => (S.organLayout
-  ? [...new Set(S.organLayout.organs.filter((o) => o.visual_asset_missing).map((o) => o.organ))] : []);
+export const organWithoutAsset = (id) => S.anatomyMissing.includes(id);
 
 /** Clears the LIVE organ state only. A historical anchor owns its own state and is
  *  dropped whole (`S.anchor = null`) by a reset; emptying it here would blank an open

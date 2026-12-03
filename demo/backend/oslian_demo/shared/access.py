@@ -126,6 +126,11 @@ def init_access(app: Flask, config: AppConfig, audit: AuditLog) -> None:
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("Content-Security-Policy", CONTENT_SECURITY_POLICY.format(nonce=g.get("csp_nonce", "")))
+        origin = request.headers.get("Origin")
+        if origin in config.allowed_origins and request.path.startswith("/api/"):   # a listed local page; never with sign-in
+            response.headers.update({"Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, POST",
+                                     "Access-Control-Allow-Headers": "Content-Type"})
+            response.vary.add("Origin")
         if request.endpoint != "static":                       # pages and API answers can hold patient data
             response.headers["Cache-Control"] = "no-store"
         if signed_in and config.public_url.startswith("https://"):
