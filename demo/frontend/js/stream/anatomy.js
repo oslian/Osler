@@ -232,6 +232,23 @@ export function buildAnatomy(host, organs, layout, onSelect) {
     filterIds: Object.keys(RESPONSES).map((name) => `${prefix}-fx-${name}`),
     /** Take the figure out of the document; nothing else on the page depends on it. */
     destroy() { host.innerHTML = ''; },
+    /** A fixed marking with no stream behind it (the prescribing view). marks: organ id ->
+     *  { tone: one of the response names (teal, amber, danger), text: what the pill and the
+     *  organ's accessible name say }. An organ not in marks is left unlit. */
+    mark(marks) {
+      summary = {};
+      Object.entries(nodes).forEach(([id, node]) => {
+        const m = marks[id];
+        node.fx.forEach((g) => { g.setAttribute('class', `organ-fx${m ? ` mark-${m.tone}` : ''}`); });
+        const name = `${node.label}${m ? `: ${m.text}` : ''}${node.missing ? ', no visual asset' : ''}`;
+        node.hits.forEach(({ rect, title }) => {
+          rect.setAttribute('class', `organ-hit${m ? ` mark-${m.tone}` : ''}`);
+          rect.setAttribute('aria-label', name);
+          title.textContent = name;
+        });
+      });
+      showPill(null);
+    },
     /** state: { selected, byOrgan, organEvents, streamNow, frozen, paused, attention }
      *  `attention` is organAttentionState() per organ id, computed once in the store.
      *  The figure draws it and decides nothing itself. */

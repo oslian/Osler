@@ -17,6 +17,7 @@ from .patient_profile import PatientProfile
 from .drug_safety_gate import evaluate
 from .drug_identity import canonicalize_drug_name, dedupe_to_canonical, CANONICAL
 from .clinical_role import assign_clinical_role
+from .body_effects import body_effects
 
 _ETYPE_WEIGHT = {"primary": 1.0, "derived": 0.5, "symptom_relief": 0.3, "": 0.4}
 
@@ -158,6 +159,8 @@ def recommend(patient: PatientProfile, target: Union[Dict, List[Dict]], indicati
                            "retrieved_at": entry["source"].get("retrieved_at") or entry["source"].get("effective_date")}]
                          if entry and "source" in entry else []),
             "faers_signals": (entry.get("faers_signals", []) if entry else []),
+            "body_effects": body_effects(cand["data"], entry,
+                                         [m["canonical_state"] for m in cand["matched_targets"]]),
             "final_answer": _final_answer(g, ind_ok),
         })
     # Rank by clinical appropriateness first, mechanism strength only as tiebreaker.
