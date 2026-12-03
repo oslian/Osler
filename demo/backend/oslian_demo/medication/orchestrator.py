@@ -1,7 +1,7 @@
 """
 orchestrator.py — LLM-driven (tool-calling) version of the agent workflow.
 
-Instead of a fixed pipeline (parse → targets → recommend → disease → openFDA), the LLM
+Instead of a fixed pipeline (parse → targets → recommend → disease), the LLM
 decides WHICH tool to call and in WHAT order, via OpenAI function-calling. The tools
 wrap the SAME symbolic functions, so the engine still makes every clinical decision —
 the LLM only orchestrates the flow. Each tool call is streamed as a workflow step.
@@ -38,11 +38,6 @@ _TOOLS = [
                        "indication, from the organ knowledge base.",
         "parameters": {"type": "object", "properties": {}, "required": []}}},
     {"type": "function", "function": {
-        "name": "fetch_openfda_labels",
-        "description": "Fetch live FDA labels for the recommended drugs to refine the safety gate and "
-                       "show validated doses. Optional; needs internet.",
-        "parameters": {"type": "object", "properties": {}, "required": []}}},
-    {"type": "function", "function": {
         "name": "finish",
         "description": "Call when the analysis is complete and drugs have been recommended.",
         "parameters": {"type": "object", "properties": {}, "required": []}}},
@@ -51,18 +46,18 @@ _TOOLS = [
 _SYS = (
     "You are a clinical drug-recommendation agent. You DECIDE the workflow by calling tools; the "
     "tools run a symbolic engine that makes the actual clinical decisions. Plan sensibly: parse the "
-    "case first, then recommend drugs, then load the disease model; fetch openFDA labels if useful; "
+    "case first, then recommend drugs, then load the disease model; "
     "then finish. Do not answer in prose — only call tools. Always recommend_drugs before finish."
 )
 
 
 class _Run:
-    def __init__(self, text, drugs_pkpd, clinical, api_key, provider, use_openfda, measured=None):
-        self.text, self.drugs, self.clinical = text, drugs_pkpd, dict(clinical)
+    def __init__(self, text, drugs, api_key, provider, measured=None):
+        self.text, self.drugs = text, drugs
         self.measured = measured
-        self.api_key, self.provider, self.use_openfda = api_key, provider, use_openfda
+        self.api_key, self.provider = api_key, provider
         self.fields = self.targets = self.canon = self.scenario = None
-        self.result = self.disease_model = self.openfda_loaded = None
+        self.result = self.disease_model = None
 
     # each tool returns (summary_for_llm, step_event)
     def parse_case(self):
@@ -85,13 +80,10 @@ class _Run:
                     {"icon": "⚠️", "title": "recommend_drugs", "detail": "indication not mapped"})
         patient = agent.build_patient(self.fields)
         t0 = time.perf_counter()
-        self.result = RE.recommend(patient, self.targets, self.canon, self.drugs, self.clinical,
-                                   scenario=self.scenario)
+        self.result = RE.recommend(patient, self.targets, self.canon, self.drugs, scenario=self.scenario)
         ms = (time.perf_counter() - t0) * 1000
         self.result["indication_label"] = next((i["label"] for i in case_targets.list_indications()
                                                 if i["value"] == self.canon), self.canon)
-        self.result["mechanism_only"] = not self.clinical
-        agent._attach_rationale(self.result, self.drugs)
         names = [c["drug"] for c in self.result["candidates"]]
         return (f"ranked {len(names)} drugs: " + ", ".join(
                     f"{c['drug']}({c['safety']['decision']})" for c in self.result["candidates"]),
@@ -111,26 +103,9 @@ class _Run:
                 {"icon": "📖", "title": f"get_disease_model · {dm['source']}",
                  "detail": f"{dm['disease']} · {len(dm['perturbations'])} perturbations"})
 
-    def fetch_openfda_labels(self):
-        if not self.result:
-            return "error: recommend_drugs first", {"icon": "⚠️", "title": "fetch_openfda_labels",
-                                                    "detail": "no drugs yet"}
-        names = [c["drug"] for c in self.result["candidates"]][:4]
-        live = agent.enrich_openfda(names, self.canon, api_key=self.api_key)
-        if live:
-            self.clinical.update(live)
-            self.recommend_drugs()  # re-run with live labels
-            self.openfda_loaded = sorted(live.keys())
-            return (f"fetched {len(live)} labels: " + ", ".join(self.openfda_loaded),
-                    {"icon": "🌐", "title": f"fetch_openfda_labels · {len(live)} live",
-                     "detail": ", ".join(self.openfda_loaded)})
-        return ("no live labels (offline/no match)",
-                {"icon": "🌐", "title": "fetch_openfda_labels · none", "detail": "using demo labels"})
-
 
 def _impls(run):
-    return {n: getattr(run, n) for n in ("parse_case", "recommend_drugs",
-                                         "get_disease_model", "fetch_openfda_labels")}
+    return {n: getattr(run, n) for n in ("parse_case", "recommend_drugs", "get_disease_model")}
 
 
 def _exec_tool(impls, name):
@@ -144,14 +119,13 @@ def _exec_tool(impls, name):
     return summary, step, False
 
 
-def _loop_openai(run, impls, text, key, use_openfda):
+def _loop_openai(run, impls, text, key):
     import os
     from openai import OpenAI
     client = OpenAI(api_key=key)
     model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
-    hint = "Fetch openFDA labels too." if use_openfda else "Skip openFDA."
     messages = [{"role": "system", "content": _SYS},
-                {"role": "user", "content": f"Case:\n{text}\n\n{hint} Recommend drugs."}]
+                {"role": "user", "content": f"Case:\n{text}\n\nRecommend drugs."}]
     for _ in range(8):
         yield {"type": "step", "icon": "🧠", "title": "LLM deciding next step…",
                "detail": "OpenAI tool-calling", "running": True}
@@ -175,7 +149,7 @@ def _loop_openai(run, impls, text, key, use_openfda):
             break
 
 
-def _loop_gemini(run, impls, text, key, use_openfda):
+def _loop_gemini(run, impls, text, key):
     import os
     from google import genai
     from google.genai import types
@@ -187,8 +161,7 @@ def _loop_gemini(run, impls, text, key, use_openfda):
     config = types.GenerateContentConfig(system_instruction=_SYS,
                                          tools=[types.Tool(function_declarations=decls)], temperature=0)
     chat = client.chats.create(model=model, config=config)
-    hint = "Fetch openFDA labels too." if use_openfda else "Skip openFDA."
-    send = f"Case:\n{text}\n\n{hint} Recommend drugs."
+    send = f"Case:\n{text}\n\nRecommend drugs."
     for _ in range(8):
         yield {"type": "step", "icon": "🧠", "title": "LLM deciding next step…",
                "detail": "Gemini tool-calling", "running": True}
@@ -209,19 +182,18 @@ def _loop_gemini(run, impls, text, key, use_openfda):
         send = frs  # send the function responses back as the next turn
 
 
-def analyze_stream_llm(fields, drugs_pkpd, clinical, text=None, api_key=None,
-                       provider=None, use_openfda=False, measured=None):
+def analyze_stream_llm(fields, drugs, text=None, api_key=None, provider=None, measured=None):
     """LLM tool-calling orchestration (OpenAI or Gemini). Falls back to deterministic on any issue."""
     prov = (provider or "openai").lower()
     loop = {"openai": _loop_openai, "gemini": _loop_gemini}.get(prov)
     if not api_key or loop is None:
-        yield from agent.analyze_stream(fields, drugs_pkpd, clinical, text, api_key, provider, use_openfda, measured)
+        yield from agent.analyze_stream(fields, drugs, text, api_key, provider, measured)
         return
 
-    run = _Run(text or "", drugs_pkpd, clinical, api_key, provider, use_openfda, measured)
+    run = _Run(text or "", drugs, api_key, provider, measured)
     impls = _impls(run)
     try:
-        yield from loop(run, impls, text or "", api_key, use_openfda)
+        yield from loop(run, impls, text or "", api_key)
     except Exception as e:  # any LLM/tool failure → finish deterministically with what we have
         yield {"type": "step", "icon": "⚠️", "title": "LLM orchestration error — completing deterministically",
                "detail": f"{type(e).__name__}: {e}"}
@@ -236,14 +208,8 @@ def analyze_stream_llm(fields, drugs_pkpd, clinical, text=None, api_key=None,
         return
     if run.disease_model is None:
         run.get_disease_model()
-    jepa_shadow = agent.attach_jepa_shadow(run.canon, run.fields, run.result)
-    if jepa_shadow.get("enabled"):
-        yield {"type": "step", "icon": "JEPA",
-               "title": f"JEPA shadow · {jepa_shadow.get('status')}",
-               "detail": "read-only observation; symbolic ranking unchanged"}
     graph = agent.build_graph(run.result, run.disease_model, run.targets)
     yield {"type": "final", "bundle": {
         "indication": run.canon, "parser": getattr(run, "parser", "llm"),
         "fields": run.fields, "result": run.result, "disease_model": run.disease_model,
-        "graph": graph, "openfda_loaded": run.openfda_loaded,
-        "jepa_shadow": jepa_shadow, "orchestration": prov, "measured_inputs": measured}}
+        "graph": graph, "orchestration": prov, "measured_inputs": measured}}

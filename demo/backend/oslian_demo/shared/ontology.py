@@ -10,9 +10,10 @@ stable, so it is owned here instead of being reached for across repositories.
 What is in it
 -------------
 Only the states the demo's own knowledge actually names. The engine feeds it
-every ``variable`` in ``medication/data/drugs_pkpd.json`` and every treatment
-target in ``medication/case_targets.py``; seventeen of those resolve to a
-canonical state and the rest are demo-local vocabulary that keeps its own slug.
+every body variable of a drug's effects in ``medication/data/drug_knowledge.json``
+(MED-RT effects as translated by ``engine/medrt_vocabulary.py``) and every treatment
+target in ``medication/case_targets.py``; some of those resolve to a canonical state
+and the rest are demo-local vocabulary that keeps its own slug.
 ``tests/test_shared_ontology.py`` pins both halves of that split, so a knowledge
 file cannot quietly grow a name this table does not know about.
 
@@ -64,7 +65,6 @@ OSLIAN_STATE_ONTOLOGY = StateOntology(
     specs=(
         StateSpec("metabolic.glucose", "pancreas", "mg/dL", aliases=(
             "G", "glucose", "blood_glucose", "blood_glucose_elevation")),
-        StateSpec("metabolic.ketogenesis", "liver", "normalized", aliases=("ketogenesis",)),
         StateSpec("cardiovascular.map", "vessel", "mmHg", aliases=(
             "MAP", "map", "systemic_BP", "systemic_bp")),
         StateSpec("cardiovascular.perfusion", "vessel", "normalized", aliases=("perfusion",)),

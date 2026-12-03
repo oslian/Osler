@@ -33,7 +33,7 @@ class MeasuredInputTests(unittest.TestCase):
             self.client.post(f"/api/demo-streams/{self.sid}/step")
 
     def analyze(self, **extra):
-        return self.client.post("/api/analyze", json={"fields": copy.deepcopy(self.fields), "use_openfda": False, **extra})
+        return self.client.post("/api/analyze", json={"fields": copy.deepcopy(self.fields), **extra})
 
     def test_without_the_request_the_case_is_analysed_as_written(self):
         self.step(30)

@@ -29,8 +29,8 @@ out of range in that direction, the drug is at least *caution*. This reads the
 body structure only, never a forecast, a learned state or a model weight.
 
 Each candidate also lists what it does to the body (`body_effects`): what it
-treats, its other mechanism effects, and what it may change (label quotes and
-the unreviewed estimates in `drugs_pkpd.json`, each with its source). The drug
+treats and its other effects (NLM MED-RT physiologic effects), and what it may
+change (sentences quoted from its FDA label), each with its source. The drug
 panel draws these on the monitoring view's anatomy figure next to the patient's
 own out-of-range organs; blood, skin and whole-body effects have no organ in the
 schema and are listed, not drawn.
@@ -41,11 +41,16 @@ schema and are listed, not drawn.
 
 This is a **methodology and architecture demo, not a clinically validated tool.**
 
-- Drug `delta` values and disease perturbations are **hand-authored estimates**
-  marked `review_status: unreviewed`. Direction (↑/↓) is meaningful; magnitudes
-  are soft.
-- `demo_clinical_data.json` is **illustrative, hand-written label text — not real
-  FDA labels.**
+- Drugs come from public official sources, built once into
+  `medication/data/drug_knowledge.json` by `engine/drug_sources.py`: NLM MED-RT
+  (via RxClass) for which drugs may treat a condition, their mechanism and
+  physiologic effects; and the current FDA prescription label (openFDA, as on
+  DailyMed) for indications, warnings and dose text. A drug is listed for an
+  indication only when both agree. Label dose text is shown as written and is
+  never turned into a patient-specific dose: every dose rule is
+  `extracted_unverified` until a human validates it.
+- Disease perturbations are **hand-authored estimates** marked
+  `review_status: unreviewed`. Direction (↑/↓) is meaningful; magnitudes are soft.
 - The live stream is a **synthetic FHIR R4 fixture**, not an Epic or hospital
   feed, and contains no real patient data. The retrospective case is public,
   HIPAA safe-harbor deidentified eICU CRD Demo data.

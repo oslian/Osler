@@ -43,16 +43,9 @@ def _match_dose_rule(entry, indication) -> Optional[Dict[str, Any]]:
     return rules[0]
 
 
-def evaluate(patient: PatientProfile, entry: Optional[Dict[str, Any]],
+def evaluate(patient: PatientProfile, entry: Dict[str, Any],
              indication: Optional[str] = None) -> Dict[str, Any]:
-    if not entry:
-        return {"decision": "insufficient_data", "risk_level": "unknown", "label_status": "not_loaded",
-                "patient_specific_dose_allowed": False, "dose_verbatim_displayable": False,
-                "dose_rule": None, "missing_patient_data": patient.missing_core(),
-                "reasons": [{"type": "no_clinical_data", "decision": "insufficient_data",
-                             "message": "official label not loaded; contraindications, interactions and "
-                                        "adverse reactions cannot yet be evaluated", "source": None}]}
-
+    """``entry`` is the drug's FDA label entry; every listed drug has one."""
     drug = entry.get("identifiers", {}).get("generic_name", "drug")
     label_status = entry.get("validation_status", "extracted_unverified")
     contra = _sec(entry, "contraindications").lower()
@@ -97,7 +90,7 @@ def evaluate(patient: PatientProfile, entry: Optional[Dict[str, Any]],
                 variable, organ = f["variable"].replace("_", " "), f["organ"].replace("_", " ")
                 section = effect["label_section"].replace("_", " ").capitalize()
                 reasons.append({"type": "body_state", "decision": "caution", "organ": f["organ"],
-                                "variable": f["variable"],
+                                "variable": f["variable"], "direction": f["direction"],
                                 "message": f"label: “{effect['label_phrase']}” — {variable} {arrow}; this patient's "
                                            f"is already {f['direction']} ({f['detail']}; {organ})",
                                 "source": f"FDA label — {section}"})
