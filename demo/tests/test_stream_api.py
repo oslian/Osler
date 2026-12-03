@@ -296,7 +296,7 @@ class DemoAppIntegrationTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/forecast", json={}).status_code, 404)
 
     def test_medication_safety_ranking_is_unchanged_by_the_stream(self):
-        payload = {"fields": self.sample, "use_openfda": False}
+        payload = {"fields": self.sample}
         before = self.client.post("/api/analyze", json=payload).get_json()["result"]["candidates"]
         self.client.post("/api/demo-streams")
         after = self.client.post("/api/analyze", json=payload).get_json()["result"]["candidates"]

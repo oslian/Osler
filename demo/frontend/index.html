@@ -150,7 +150,6 @@
         engine. They are not the synthetic patient used by the stream.</p>
       <div class="presets" id="presets"></div>
       <div class="modal-opts">
-        <label class="check"><input type="checkbox" id="useFda" checked> Fetch live openFDA labels</label>
         <label class="check"><input type="checkbox" id="useLlmOrch" checked> LLM orchestration — falls back to rules without a key</label>
         <label class="check"><input type="checkbox" id="useMeasured"> Treat this case as the monitored patient: use its measured heart rate, SpO₂, potassium, glucose and creatinine (no forecast is used)</label>
       </div>
@@ -224,8 +223,11 @@ function shortCause(msg){
  * state from "No flag" and is never collapsed into a pass. */
 function safetyMeta(c){
   const d=(c.safety&&c.safety.decision)||'insufficient_data';
-  const why=((c.safety&&c.safety.reasons)||[]).map(r=>r.message).filter(Boolean);
-  const cause=why.length?shortCause(why[0]):'';
+  const first=((c.safety&&c.safety.reasons)||[]).find(r=>r.message);
+  // a body-state reason quotes the label at length; the chip names the value instead
+  const cause=!first?'':first.type==='body_state'
+    ?first.variable.replace(/_/g,' ').replace(/^map$/,'MAP')+(first.direction==='low'?' ↓':' ↑')+' already '+first.direction
+    :shortCause(first.message);
   if(d==='ok')return{cls:'ok',label:'No flag'};
   if(d==='avoid')return{cls:'bad',label:'Hold'+(cause?' — '+cause:'')};
   if(d==='adjust')return{cls:'warn',label:'Adjust'+(cause?' — '+cause:'')};
@@ -295,7 +297,7 @@ async function analyze(structured){
   if(!text && !structured){openModal();return;}
   const btn=$('analyzeBtn');btn.disabled=true;
   const pid='p'+Date.now();
-  const p={id:pid,label:'Analyzing…',text:text,bundle:null,chat:[],steps:[],openfdaRequested:$('useFda').checked};
+  const p={id:pid,label:'Analyzing…',text:text,bundle:null,chat:[],steps:[]};
   PATIENTS.push(p);CUR=PATIENTS.length-1;SEL_DRUG=-1;
   renderRx();
   const addStep=ev=>{
@@ -304,7 +306,7 @@ async function analyze(structured){
     if(document.body.getAttribute('data-view')==='rx')renderMain();
   };
   const body={patient_id:pid,text:text,fields:(structured?sampleToFields(structured):{}),
-    api_key:KEY,provider:PROVIDER,use_openfda:p.openfdaRequested,
+    api_key:KEY,provider:PROVIDER,
     orchestrator:$('useLlmOrch').checked?'llm':'deterministic'};
   try{
     if($('useMeasured').checked){
@@ -352,8 +354,7 @@ function engineInputsNote(b){
 function engineLine(b){
   const eng=(b.trace||[]).find(s=>/Symbolic engine/.test(s.title));
   const ms=eng?((eng.title.match(/· ([\d.]+) ms/)||[])[1]):null;
-  const fda=b.openfda_loaded&&b.openfda_loaded.length?' · openFDA ×'+b.openfda_loaded.length:'';
-  return esc(sentenceCase(b.parser))+' parse + graph'+fda+(ms?' · '+ms+' ms':'');
+  return esc(sentenceCase(b.parser))+' parse + graph'+(ms?' · '+ms+' ms':'');
 }
 function renderCaseHead(){
   const host=$('rxCaseHead'),p=PATIENTS[CUR];
@@ -387,8 +388,6 @@ function renderCaseHead(){
     '</div></div>';
   $('rxFullCase').innerHTML='<dl class="kv"><dt>Case text as imported</dt><dd>'+esc(p.text||'(preset)')+'</dd>'+
     '<dt>Parser</dt><dd class="mono">'+esc(p.bundle.parser)+'</dd>'+
-    (p.bundle.openfda_loaded&&p.bundle.openfda_loaded.length
-      ? '<dt>Live labels loaded</dt><dd>'+esc(p.bundle.openfda_loaded.join(', '))+'</dd>':'')+
     '</dl>';
 }
 function renderMain(){
@@ -402,15 +401,14 @@ function renderMain(){
     const steps=p.steps.map(s=>`<li class="${s.running?'pending':''}"><span class="i">${s.running?'<span class="spin"></span>':'✓'}</span>`+
       `<span class="t">${esc(s.title)}</span><span class="d">${esc(s.detail||'')}</span></li>`).join('');
     host.innerHTML='<div class="section"><div class="section-head"><h1 class="display">Ranked recommendation</h1>'+
-      `<span class="sub">Analyzing · step ${p.steps.length} of 5</span></div>`+
+      `<span class="sub">Analyzing · step ${p.steps.length}</span></div>`+
       '<ol class="steps">'+steps+'</ol>'+
-      '<p class="note" style="margin-top:16px">Ranking is withheld until every label request has resolved or failed. Partial rankings are never shown.</p></div>';
+      '<p class="note" style="margin-top:16px">Ranking is withheld until every step has finished. Partial rankings are never shown.</p></div>';
     return;
   }
   const res=p.bundle.result,cands=res.candidates||[];
   const held=cands.filter(c=>(c.safety&&c.safety.decision)==='avoid');
   const adjusted=cands.filter(c=>['adjust','caution'].indexOf((c.safety&&c.safety.decision))>=0);
-  const unverified=cands.filter(c=>(c.safety&&c.safety.decision)==='insufficient_data');
   let banner='';
   if(held.length||adjusted.length){
     const n=held.length||adjusted.length;
@@ -421,18 +419,11 @@ function renderMain(){
     banner='<div class="hold-banner"><span class="n">'+n+' of '+cands.length+' drugs '+word+'</span>'+
       '<span class="d">'+esc(reason)+' Ranking is unchanged; the '+noun+' is applied on top of it.</span></div>';
   }
-  if(res.mechanism_only||unverified.length===cands.length&&cands.length){
-    banner+='<div class="notice"><span class="n">openFDA unavailable</span>'+
-      '<span class="d">Label requests did not resolve, so the ranking below was produced by the local rule set alone. '+
-      'Unverified is a distinct state from no flag. It is never collapsed into a pass.</span>'+
-      '<span class="acts"><button class="btn sm" type="button" data-act="new-case">Retry</button></span></div>';
-  }
   const rows=cands.map((c,i)=>{
     const m=safetyMeta(c),dose=c.dose||{};
     const basis=sentenceCase(((c.safety&&c.safety.reasons)||[]).map(r=>r.message)[0]
-      ||c.indication_support||'indication match');
+      ||supportText(c));
     const sub=[sentenceCase((c.clinical_role&&c.clinical_role.label)||''),
-      c.indication_support?esc(c.indication_support):null,
       (dose.patient_specific_allowed&&dose.verbatim)?esc(String(dose.verbatim)):null
     ].filter(Boolean).join(' · ');
     return `<tr class="rank-row${i===SEL_DRUG?' selected':''}" tabindex="0" data-drug="${i}">`+
@@ -444,7 +435,7 @@ function renderMain(){
   }).join('');
   host.innerHTML='<div class="section">'+
     '<div class="section-head"><h1 class="display">Ranked recommendation</h1>'+
-      `<span class="sub">${cands.length} candidate${cands.length===1?'':'s'} · ranked by indication match, then safety</span></div>`+
+      `<span class="sub">${cands.length} candidate${cands.length===1?'':'s'} · listed by NLM MED-RT and the FDA label · ranked by clinical role, then targets reached</span></div>`+
     banner+
     '<table class="rank-table"><thead><tr><th class="col-rank">Rank</th><th>Drug</th>'+
       '<th class="col-safety">Safety decision</th><th class="col-basis">Basis</th><th class="col-more"></th></tr></thead>'+
@@ -482,7 +473,7 @@ function renderSide(){
       '<span class="graph-step" id="gpStep"></span></div>'+
       '<div class="graph-host"><div id="art-graph"></div><div class="graph-cap" id="gpCap"></div></div>'+
       `<div class="legend">${legend}</div></div>`+
-    `<div class="panel-pane${ART_TAB==='disease'?' active':''}" data-pane="disease">${diseaseCardHtml(dm,b.openfda_loaded)}</div>`+
+    `<div class="panel-pane${ART_TAB==='disease'?' active':''}" data-pane="disease">${diseaseCardHtml(dm)}</div>`+
     `<div class="panel-pane${ART_TAB==='drugs'?' active':''}" data-pane="drugs">${drugCardsHtml(res,dm,p)}</div>`+
     '</div>';
   if(ART_TAB==='graph')renderGraph(b.graph);
@@ -504,10 +495,11 @@ function drugDetailHtml(p,i){
         :'<p class="note">No safety rule fired for this candidate.</p>')+'</div>'+
     '<div class="detail-sec"><div class="h-sec">What it does to the body</div>'+rxBodyHtml(p,c)+'</div>'+
     '<div class="detail-sec"><div class="h-sec">Label source</div><dl class="kv">'+
-      '<dt>Source</dt><dd class="mono">'+esc(ev?(ev.source||'local rule set'):'local rule set only')+'</dd>'+
+      '<dt>Label</dt><dd class="mono">'+esc(ev?ev.source:'—')+'</dd>'+
+      (ev&&ev.effective_date?'<dt>Label version</dt><dd>'+esc(ev.effective_date)+'</dd>':'')+
       (ev&&ev.retrieved_at?'<dt>Fetched</dt><dd>'+esc(ev.retrieved_at)+'</dd>':'')+
-      '<dt>Mechanism</dt><dd>'+esc(c.mechanism_chain||'—')+'</dd>'+
-      '<dt>Indication support</dt><dd>'+esc(c.indication_support||'—')+'</dd>'+
+      '<dt>Mechanism (NLM MED-RT)</dt><dd>'+esc(c.mechanism_chain||'—')+'</dd>'+
+      '<dt>Why it is listed</dt><dd>'+esc(supportText(c))+'</dd>'+
       '</dl></div>'+
     (c.final_answer?'<div class="detail-sec"><div class="h-sec">Label extract</div>'+
       '<div class="extract">'+esc(c.final_answer)+'</div></div>':'')+
@@ -582,7 +574,7 @@ function mountRxBody(p,i){
     fig.mark(marks);
   }).catch(()=>{if(host.isConnected)host.innerHTML='<p class="note">The anatomy figure could not be loaded; the list beside it is complete.</p>';});
 }
-function diseaseCardHtml(dm,openfda){
+function diseaseCardHtml(dm){
   if(!dm)return '<p class="note">No disease model was produced for this case.</p>';
   return '<div class="ev-card"><div class="src">disease world-model · '+esc(dm.source)+(dm.source_file?' · data/'+esc(dm.source_file):'')+'</div>'+
     '<div class="h">'+esc(dm.disease)+'</div>'+
@@ -594,7 +586,6 @@ function diseaseCardHtml(dm,openfda){
       '<span class="cite"><b>'+esc(pp.variable.replace(/_/g,' '))+' '+(pp.direction==='high'?'↑':'↓')+'</b> — '+esc(pp.cause)+'</span>').join('')+'</div>'+
     ((dm.symptoms||[]).length?'<div class="ev-lab">derived symptoms</div><div class="tag-list">'+
       dm.symptoms.map(s=>'<span class="tag">'+esc(s)+'</span>').join('')+'</div>':'')+
-    (openfda&&openfda.length?'<div class="ev-lab">live openFDA</div><div class="tag-list"><span class="tag">'+esc(openfda.join(', '))+'</span></div>':'')+
     '</div>';
 }
 function hashStr(s){let h=0;for(let i=0;i<String(s).length;i++)h=(h*31+String(s).charCodeAt(i))>>>0;return h;}
@@ -615,43 +606,40 @@ function pharmacyLinksHtml(c,m){
       '<span><i style="background:'+v.color+'"></i>'+v.name+'</span><b>$'+v.price+'.'+String(hashStr(name+v.name)%90+10)+' est.</b></a>').join('')+
     '</div></div>';
 }
+function supportText(c){
+  const s=c.indication_support||{};
+  const medrt=(s.medrt||[]).map(m=>m.relation.replace('_',' ')+' '+m.condition).join(', ');
+  return 'NLM MED-RT: '+medrt+' (or a narrower condition) · FDA label names '+(s.label_terms||[]).map(t=>'“'+t+'”').join(', ');
+}
 function drugEvidenceHtml(c,dm,p){
   const ev=(c.evidence&&c.evidence[0])||null,setid=ev&&ev.set_id;
-  const realLabel=!!(ev&&/openfda|dailymed|spl/i.test(ev.source||''));
-  const loaded=((p.bundle&&p.bundle.openfda_loaded)||[]).some(name=>String(name).toLowerCase()===String(c.drug).toLowerCase());
-  const labelUrl=realLabel&&setid
+  const labelUrl=setid
     ? 'https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid='+encodeURIComponent(String(setid))
     : 'https://dailymed.nlm.nih.gov/dailymed/search.cfm?query='+encodeURIComponent(c.drug);
-  const status=loaded
-    ? '<div class="source-state live"><b>Live openFDA label loaded</b><span>'+esc(ev.source||'openFDA / DailyMed')+
-      (ev.retrieved_at?' · retrieved '+esc(ev.retrieved_at):'')+'</span></div>'
-    : (p.openfdaRequested
-      ? '<div class="source-state unavailable"><b>Live openFDA label unavailable</b><span>No live label was loaded; local modeled evidence and external lookup links are shown.</span></div>'
-      : '<div class="source-state local"><b>Live openFDA not requested</b><span>Local modeled evidence and external lookup links only.</span></div>');
-  const mechUrl='https://go.drugbank.com/unearth/q?searcher=drugs&query='+encodeURIComponent(c.drug);
+  const medrtUrl='https://mor.nlm.nih.gov/RxNav/search?searchBy=RXCUI&searchTerm='+encodeURIComponent(c.rxcui);
+  const status='<div class="source-state live"><b>FDA label from openFDA</b><span>'+esc((ev&&ev.source)||'openFDA / DailyMed')+
+    (ev&&ev.effective_date?' · label of '+esc(ev.effective_date):'')+(ev&&ev.retrieved_at?' · fetched '+esc(ev.retrieved_at):'')+'</span></div>';
   const diseaseUrl='https://en.wikipedia.org/w/index.php?search='+encodeURIComponent(String((dm&&dm.disease)||'').replace(/\//g,' '));
-  const adverseUrl='https://www.drugs.com/sfx/'+encodeURIComponent(String(c.drug).toLowerCase().replace(/\s+/g,'-'))+'-side-effects.html';
-  let links='<a class="source-link" href="'+esc(mechUrl)+'" target="_blank" rel="noopener noreferrer"><b>Mechanism · DrugBank</b><span>'+esc(c.rationale||c.mechanism_chain||'—')+' · modeled effect; external pharmacology lookup ↗</span></a>';
+  let links='<a class="source-link" href="'+esc(medrtUrl)+'" target="_blank" rel="noopener noreferrer"><b>Mechanism · NLM MED-RT (open in RxNav)</b><span>'+esc(c.mechanism_chain||'—')+' ↗</span></a>';
+  links+='<a class="source-link" href="'+esc(labelUrl)+'" target="_blank" rel="noopener noreferrer"><b>FDA label · DailyMed</b><span>The label this result was built from'+
+    (setid?' · set '+esc(String(setid).slice(0,8)):'')+' ↗</span></a>';
   if(dm)links+='<a class="source-link" href="'+esc(diseaseUrl)+'" target="_blank" rel="noopener noreferrer"><b>Disease model source</b><span>'+esc((dm.description||dm.disease||'').slice(0,150))+' · local unreviewed model; external reference ↗</span></a>';
-  links+='<a class="source-link" href="'+esc(labelUrl)+'" target="_blank" rel="noopener noreferrer"><b>FDA label · DailyMed SPL</b><span>'+
-    (loaded?'Live openFDA evidence for this result':'External label lookup; not fetched into this result')+
-    (setid?' · '+esc(String(setid).slice(0,8)):'')+' ↗</span></a>';
-  if(c.faers_signals&&c.faers_signals.length)links+='<a class="source-link" href="'+esc(adverseUrl)+'" target="_blank" rel="noopener noreferrer"><b>Adverse events · Drugs.com</b><span>External side-effect reference; FAERS signals are not causation ↗</span></a>';
   return '<div class="drug-evidence"><div class="ev-lab">Sources &amp; evidence</div>'+status+'<div class="source-links">'+links+'</div></div>';
 }
 function drugCardsHtml(res,dm,p){
   return res.candidates.map((c,i)=>{
     const m=safetyMeta(c),dose=c.dose||{};
     return '<div class="ev-card"><div class="h">'+(i+1)+' · '+esc(c.drug)+'</div>'+
-      '<div class="src">'+esc((c.clinical_role&&c.clinical_role.label)||'')+' · score '+esc(c.mechanism_score)+'</div>'+
+      '<div class="src">'+esc((c.clinical_role&&c.clinical_role.label)||'')+' · RxCUI '+esc(c.rxcui)+'</div>'+
       '<div style="margin:6px 0">'+statHtml(m)+'</div>'+
-      '<div class="ev-lab">mechanism</div><div class="cite">'+esc(c.mechanism_chain||'—')+'</div>'+
-      '<div class="ev-lab">matched targets · '+esc(c.indication_support)+'</div><div class="tag-list">'+
+      '<div class="ev-lab">mechanism · NLM MED-RT</div><div class="cite">'+esc(c.mechanism_chain||'—')+'</div>'+
+      '<div class="ev-lab">why it is listed</div><div class="cite">'+esc(supportText(c))+'</div>'+
+      '<div class="ev-lab">treatment targets its MED-RT effects reach</div><div class="tag-list">'+
         ((c.matched_targets||[]).map(t=>'<span class="tag">'+esc(t.target)+'</span>').join('')||'—')+'</div>'+
       bodyEffectsHtml(c)+
       '<div class="ev-lab">dose</div><div class="cite">'+
         (dose.patient_specific_allowed&&dose.verbatim?esc(dose.verbatim)
-          :'not shown — '+(res.mechanism_only?'no label loaded':'blocked by the safety gate'))+'</div>'+
+          :'not shown — the label dose is not human-validated, or the safety gate blocked it')+'</div>'+
       (c.final_answer?'<div class="ev-lab">summary</div><div class="cite">'+esc(c.final_answer)+'</div>':'')+
       drugEvidenceHtml(c,dm,p)+pharmacyLinksHtml(c,m)+
       '</div>';

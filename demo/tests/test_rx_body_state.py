@@ -6,13 +6,13 @@ from oslian_body.organ_schema import organ_of
 
 from oslian_demo.medication import agent
 from oslian_demo.medication.engine.patient_profile import PatientProfile, kdigo_creatinine_stage
-from oslian_demo.medication.routes import CLINICAL, DRUGS_PKPD
+from oslian_demo.medication.routes import DRUGS
 
 
 def analyze(**fields):
     base = {"age": 60, "weight_kg": 70, "egfr": 80, "vitals": {}, "labs": {}}
     base.update(fields)
-    out = agent.analyze(base, DRUGS_PKPD, dict(CLINICAL))
+    out = agent.analyze(base, DRUGS)
     return out["result"], {c["drug"]: c for c in out["result"]["candidates"]}
 
 
@@ -62,24 +62,13 @@ class BodyStateTests(unittest.TestCase):
         self.assertIn("renal_dose_review", [f["flag"] for f in patient.flags()],
                       "an eGFR of 90 is not valid while creatinine is rising")
 
-    def test_every_measured_effect_is_on_the_body_structure_and_quotes_its_label(self):
-        effects = 0
-        for drug, entry in CLINICAL.items():
-            for effect in entry.get("measured_effects", []):
-                effects += 1
-                organ_of(effect["variable"])                       # KeyError for a variable outside the schema
-                self.assertIn(effect["direction"], ("low", "high"))
-                self.assertIn(effect["label_phrase"], entry["label_sections"][effect["label_section"]],
-                              f"{drug}: the phrase must be the label's own words")
-        self.assertGreater(effects, 0)
-
 
 class SafetyRuleTests(unittest.TestCase):
     def test_a_drug_that_raises_potassium_is_flagged_when_potassium_is_already_high(self):
         result, drugs = analyze(indication="hypertension", labs={"potassium": 5.9})
         reasons = body_reasons(drugs["lisinopril"])
         self.assertEqual([(r["variable"], r["organ"]) for r in reasons], [("potassium", "kidneys")])
-        self.assertIn("Can cause hyperkalemia", reasons[0]["message"])
+        self.assertIn("hyperkal", reasons[0]["message"].lower(), "the reason quotes the label")
         self.assertEqual(drugs["lisinopril"]["safety"]["decision"], "caution")
         self.assertIn({"organ": "kidneys", "variable": "potassium", "direction": "high",
                        "detail": "K+ 5.9 > 5.5 mEq/L"}, result["patient"]["body_state"])

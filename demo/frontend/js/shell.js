@@ -26,7 +26,7 @@
             '<ul class="wcard-list">' +
               '<li>Illustrative case scenarios</li>' +
               '<li>Symbolic medication-safety engine</li>' +
-              '<li>Optional live openFDA labels</li>' +
+              '<li>Drugs from NLM MED-RT and FDA labels</li>' +
               '<li>Independent of the forecast runtime</li>' +
               '<li>No automated prescribing</li>' +
             '</ul>' +

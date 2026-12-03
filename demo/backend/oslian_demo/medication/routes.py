@@ -11,9 +11,10 @@ with their provenance in the bundle. Observations only; a forecast never reaches
 The ranking is produced by ``engine.reasoning_engine`` and is fully
 deterministic. The LLM only parses free text and explains a result that is
 already fixed; it never changes the ranking, invents a dose, or makes a medical
-decision. Knowledge sources are all research estimates: ``data/drugs_pkpd.json``
-(drug deltas), the organ JSONs read through ``disease_world`` (a local disease
-"wiki") and optionally live openFDA labels via ``agent.enrich_openfda``.
+decision. Drugs come from ``data/drug_knowledge.json``: NLM MED-RT (what a drug may
+treat, its mechanism and physiologic effects) and its FDA label from openFDA, built by
+``engine/drug_sources.py``. The disease side is the organ JSONs read through
+``disease_world``, a local research "wiki".
 
 Nothing here diagnoses, prescribes or raises a clinical alert.
 """
@@ -29,20 +30,7 @@ from .engine import reasoning_engine as RE
 
 bp = Blueprint("medication", __name__)
 
-DRUGS_PKPD = RE.load_knowledge("drugs_pkpd.json")["drugs"]
-
-
-def _load_optional(name: str) -> dict:
-    p = MEDICATION_DATA_DIR / name
-    if not p.exists():
-        return {}
-    try:
-        return json.loads(p.read_text(encoding="utf-8", errors="replace")).get("drugs", {})
-    except Exception:
-        return {}
-
-
-CLINICAL = _load_optional("demo_clinical_data.json")
+DRUGS = RE.load_knowledge("drug_knowledge.json")["drugs"]
 SAMPLE_CASES = json.loads((MEDICATION_DATA_DIR / "sample_cases.json").read_text(encoding="utf-8"))["cases"]
 # patient_id -> last analyze bundle, used to ground chat.
 _CACHE: dict[str, dict] = {}
@@ -71,10 +59,9 @@ def api_analyze():
     measured, error = _measured(d)
     if error:
         return error
-    out = agent.analyze(d.get("fields") or {}, DRUGS_PKPD, dict(CLINICAL),
+    out = agent.analyze(d.get("fields") or {}, DRUGS,
                         text=d.get("text") or "", api_key=(d.get("api_key") or "").strip() or None,
-                        provider=d.get("provider") or None, use_openfda=bool(d.get("use_openfda")),
-                        measured=measured)
+                        provider=d.get("provider") or None, measured=measured)
     if "error" in out:
         return jsonify(out), 400
     pid = d.get("patient_id") or out["indication"]
@@ -105,9 +92,8 @@ def api_analyze_stream():
         trace = []
         try:
             for ev in stream_fn(
-                    d.get("fields") or {}, DRUGS_PKPD, dict(CLINICAL),
-                    text=d.get("text") or "", api_key=api_key,
-                    provider=provider, use_openfda=bool(d.get("use_openfda")), measured=measured):
+                    d.get("fields") or {}, DRUGS,
+                    text=d.get("text") or "", api_key=api_key, provider=provider, measured=measured):
                 if ev["type"] == "step" and not ev.get("running"):
                     trace.append({"icon": ev["icon"], "title": ev["title"], "detail": ev.get("detail", "")})
                 if ev["type"] == "final":
@@ -133,8 +119,8 @@ _SYSTEM = (
     "3) Never invent a dose; only cite dose.verbatim when present, and note a clinician must "
     "confirm it.\n"
     "4) If asked about a drug not in the list, say it was not matched and why "
-    "(mechanism mismatch / not in the drug knowledge base).\n"
-    "5) delta magnitudes and directions are illustrative. Decision support only — "
+    "(NLM MED-RT and its FDA label do not both list it for this indication).\n"
+    "5) Decision support only — "
     "a licensed clinician makes the final call. This system does not diagnose or prescribe.\n"
     "Answer concisely, in the user's language, citing specific drugs and target variables."
 )
@@ -153,16 +139,15 @@ def _ground(bundle: dict) -> str:
              "  symptoms: " + ", ".join(dm.get("symptoms", [])),
              f"Patient: age={p.get('age')}, renal={p.get('renal_label')}, "
              f"allergies={p.get('allergies')}, meds={p.get('meds')}, flags={p.get('flags')}",
-             f"Mode: {'mechanism-only' if res.get('mechanism_only') else 'mechanism + label safety gate'}",
              "", "Ranked candidates:"]
     for i, c in enumerate(res.get("candidates", []), 1):
         dose = c.get("dose", {})
         dose_txt = dose.get("verbatim") if dose.get("patient_specific_allowed") else None
         reasons = "; ".join(r.get("message", "") for r in c.get("safety", {}).get("reasons", []))
         lines.append(
-            f"{i}. {c['drug']} [{c['clinical_role'].get('label')}] score={c.get('mechanism_score')}\n"
-            f"   mechanism: {c.get('mechanism_chain')}\n"
-            f"   matched: {[m['target'] + '/' + m['effect_type'] for m in c.get('matched_targets', [])]}\n"
+            f"{i}. {c['drug']} [{c['clinical_role'].get('label')}]\n"
+            f"   mechanism (NLM MED-RT): {c.get('mechanism_chain')}\n"
+            f"   matched: {[m['target'] + ' via ' + m['medrt'] for m in c.get('matched_targets', [])]}\n"
             f"   safety: {c['safety'].get('decision')} ({reasons})\n"
             f"   dose: {dose_txt or 'not shown'}\n"
             f"   conclusion: {c.get('final_answer')}")

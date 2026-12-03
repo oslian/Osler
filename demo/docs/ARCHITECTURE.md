@@ -67,12 +67,13 @@ candidate list, and the grounding block is the computed bundle.
 | Module | Responsibility |
 |---|---|
 | `engine/reasoning_engine.py` | the five-layer orchestrator; `load_knowledge()` is the single reader of `medication/data/` |
-| `engine/drug_identity.py` | canonical drug names, aliases, dedup |
-| `engine/drug_profile.py` | per-drug mechanism profile |
+| `engine/drug_sources.py` | builds `drug_knowledge.json` from NLM MED-RT (RxClass) and openFDA labels; a maintenance CLI with an on-disk cache, not used at request time |
+| `engine/fda_label.py` | one openFDA label record as the engine's label entry (verbatim sections, unvalidated dose rule) |
+| `engine/medrt_vocabulary.py` | translates MED-RT physiologic effects and label wording into the engine's body variables |
+| `engine/body_effects.py` | what a candidate does to the body, grouped and sourced |
 | `engine/drug_safety_gate.py` | label-validation-aware dose and contraindication gate |
 | `engine/patient_profile.py` | age, renal function, allergies, meds, flags |
 | `engine/clinical_role.py` | rank priority by clinical role |
-| `engine/clinical_data.py` | the openFDA label / FAERS fetcher (a maintenance CLI, not used at request time) |
 
 ## Monitoring
 

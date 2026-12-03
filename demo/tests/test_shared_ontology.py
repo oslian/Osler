@@ -32,7 +32,6 @@ CANONICAL_VOCABULARY = {
     "hypovolemia": "fluid.hypovolemia",
     "hypoxia": "respiratory.hypoxia",
     "infection_load": "infection.load",
-    "ketogenesis": "metabolic.ketogenesis",
     "perfusion": "cardiovascular.perfusion",
     "platelet_aggregation": "hemostasis.platelet_aggregation",
     "preload": "cardiovascular.preload",
@@ -42,19 +41,18 @@ CANONICAL_VOCABULARY = {
 # Demo-local vocabulary: named by the knowledge files, deliberately outside the
 # canonical state table, and carried through as its own slug.
 DEMO_LOCAL_VOCABULARY = {
-    "anginal_pain", "angiotensin_II", "cranial_vasodilation", "gas_exchange", "gastric_acid",
-    "histamine_release", "inflammation", "ischemic_event_progression_risk", "mucosal_irritation",
-    "myocardial_oxygen_demand", "neurogenic_inflammation", "pain_perception", "prostaglandin",
-    "pruritus", "pulmonary_edema", "sympathetic_drive", "vasoconstriction",
+    "cranial_vasodilation", "gas_exchange", "gastric_acid", "histamine_release", "inflammation",
+    "magnesium", "myocardial_oxygen_demand", "neurogenic_inflammation", "pain_perception",
+    "potassium", "pulmonary_edema", "respiratory_rate", "urine_output", "vasoconstriction",
 }
 
 
 def _knowledge_variables() -> set[str]:
     """Every variable name the engine will ever be handed by the demo's own data."""
     names = set()
-    drugs = json.loads((MEDICATION_DATA_DIR / "drugs_pkpd.json").read_text(encoding="utf-8"))["drugs"]
+    drugs = json.loads((MEDICATION_DATA_DIR / "drug_knowledge.json").read_text(encoding="utf-8"))["drugs"]
     for drug in drugs.values():
-        for effect in drug.get("state_effects", []):
+        for effect in drug["effects"]:
             names.add(effect["variable"])
     for indication in case_targets.INDICATIONS:
         targets, _, _ = case_targets.targets_for(indication)
@@ -84,7 +82,7 @@ class SharedOntologyTests(unittest.TestCase):
     def test_demo_local_names_stay_demo_local_and_keep_their_slug(self):
         for name in DEMO_LOCAL_VOCABULARY:
             self.assertIsNone(OSLIAN_STATE_ONTOLOGY.canonicalize(name), name)
-            self.assertEqual(reasoning_engine._canonical_variable(name),
+            self.assertEqual(reasoning_engine.canonical_state(name),
                              name.strip().lower().replace(" ", "_").replace("-", "_"))
 
     def test_lookup_ignores_case_spaces_and_hyphens(self):

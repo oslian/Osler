@@ -6,7 +6,7 @@ from waitress import serve
 
 from .app import create_app
 from .config import SERVER_THREADS, AppConfig
-from .medication.routes import DRUGS_PKPD, SAMPLE_CASES
+from .medication.routes import DRUGS, SAMPLE_CASES
 from .medication import llm_client
 
 
@@ -26,7 +26,7 @@ def main() -> None:
     app = create_app(config)
     service = app.extensions["oslian_stream"]
 
-    print(f"[oslian-demo] drugs={len(DRUGS_PKPD)} cases={len(SAMPLE_CASES)} "
+    print(f"[oslian-demo] drugs={len(DRUGS)} cases={len(SAMPLE_CASES)} "
           f"env_llm={'on' if llm_client.available() else 'off'} "
           f"runtime={service.runtime.config.mode} db={config.stream_db}")
     print(f"[oslian-demo] http://{config.host}:{config.port}")
