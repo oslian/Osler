@@ -202,6 +202,11 @@ c.update({ selected: null, byOrgan: {}, organEvents, streamNow, runtimeProducing
   frozen: false, paused: true, attention });
 out.c = describe(c, hostC);
 
+// the prescribing view: a fixed marking replaces every stream state
+c.mark({ kidneys: { tone: 'danger', text: 'now: creatinine high' },
+         heart: { tone: 'amber', text: 'may change: heart rate up' } });
+out.cMarked = describe(c, hostC);
+
 console.log(JSON.stringify(out));
 """
 
@@ -251,6 +256,17 @@ class TwoAnatomyFiguresTests(unittest.TestCase):
     def test_the_two_figures_share_nothing(self):
         self.assertTrue(self.out["disjoint"])
         self.assertEqual(set(self.out["a"]["clips"]) & set(self.out["b"]["clips"]), set())
+
+    def test_a_fixed_marking_replaces_the_stream_states(self):
+        marked = self.out["cMarked"]
+        self.assertEqual(marked["fxStates"]["kidneys"], "organ-fx mark-danger")
+        self.assertEqual(marked["fxStates"]["heart"], "organ-fx mark-amber")
+        self.assertEqual(marked["fxStates"]["lungs"], "organ-fx")
+        self.assertTrue(any(l.startswith("Kidneys: now: creatinine high") for l in marked["ariaLabels"]),
+                        marked["ariaLabels"])
+        for tone in ("teal", "amber", "danger"):
+            self.assertIn(f".anatomy-figure .organ-fx.mark-{tone} {{ opacity: 1; filter: var(--fx-{tone}); }}",
+                          STREAM_CSS)
 
     def test_removing_one_figure_leaves_the_other_working(self):
         self.assertTrue(self.out["afterDestroy"]["firstEmpty"])

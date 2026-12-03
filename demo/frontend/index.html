@@ -193,7 +193,8 @@ const GROUPS={
   flag:{color:'#A0741C',label:'flag'},
   'drug-ok':{color:'#27645E',label:'drug · no flag'}, 'drug-caution':{color:'#A0741C',label:'drug · caution'},
   'drug-adjust':{color:'#A0741C',label:'drug · adjust'}, 'drug-avoid':{color:'#8C1D18',label:'drug · hold'},
-  'drug-insufficient_data':{color:'#8B8F89',label:'drug · unverified'}, 'drug-emergency':{color:'#8B8F89',label:'drug'}
+  'drug-insufficient_data':{color:'#8B8F89',label:'drug · unverified'}, 'drug-emergency':{color:'#8B8F89',label:'drug'},
+  effect:{color:'#6B5A2E',label:'may also change'}
 };
 const BOUNDARY_TEXT={
   home:'Research use only · two independent demonstrations · synthetic stream, not a live feed · no diagnosis, causal claim or treatment recommendation.',
@@ -465,7 +466,7 @@ function renderSide(){
       '<div class="panel-body"><p class="note">The reasoning artifact — mind-map graph, disease model and drug label cards — opens once a case is analyzed.</p></div>';
     return;
   }
-  if(SEL_DRUG>=0){host.innerHTML=drugDetailHtml(p,SEL_DRUG);return;}
+  if(SEL_DRUG>=0){host.innerHTML=drugDetailHtml(p,SEL_DRUG);mountRxBody(p,SEL_DRUG);return;}
   const b=p.bundle,res=b.result,dm=b.disease_model;
   // only legend the groups this graph actually contains
   const present={};((b.graph&&b.graph.nodes)||[]).forEach(n=>{if(GROUPS[n.group])present[n.group]=1;});
@@ -501,6 +502,7 @@ function drugDetailHtml(p,i){
       (reasons.length?reasons.map((r,k)=>'<div class="rule-item"><span class="rid">rule '+String(k+1).padStart(2,'0')+'</span>'+
         '<span class="rtxt">'+esc(r.message)+'</span></div>').join('')
         :'<p class="note">No safety rule fired for this candidate.</p>')+'</div>'+
+    '<div class="detail-sec"><div class="h-sec">What it does to the body</div>'+rxBodyHtml(p,c)+'</div>'+
     '<div class="detail-sec"><div class="h-sec">Label source</div><dl class="kv">'+
       '<dt>Source</dt><dd class="mono">'+esc(ev?(ev.source||'local rule set'):'local rule set only')+'</dd>'+
       (ev&&ev.retrieved_at?'<dt>Fetched</dt><dd>'+esc(ev.retrieved_at)+'</dd>':'')+
@@ -510,6 +512,75 @@ function drugDetailHtml(p,i){
     (c.final_answer?'<div class="detail-sec"><div class="h-sec">Label extract</div>'+
       '<div class="extract">'+esc(c.final_answer)+'</div></div>':'')+
     '<p class="note" style="margin-top:16px">No prescribing action is available in this build.</p>';
+}
+/* What the knowledge says the drug moves: the treatment effect, its other mechanism
+   effects, and what it may change elsewhere. Every tag names its organ; its tooltip names
+   the source, so an estimate is never read as a label statement. */
+function bodyEffectsHtml(c){
+  const be=c.body_effects;if(!be)return '';
+  const tag=(e,cls)=>'<span class="tag'+(cls?' '+cls:'')+'" title="'+esc((e.sources||[]).join(' · '))+'">'+
+    esc(e.label)+' '+esc(e.arrow)+' <span class="organ">· '+esc(e.organ)+'</span></span>';
+  const row=(name,items,cls)=>'<div class="ev-lab">'+name+'</div><div class="tag-list">'+
+    (items.length?items.map(e=>tag(e,cls)).join(''):'<span class="note">none in the knowledge files</span>')+'</div>';
+  return row('treats',be.treats||[],'')+row('also changes (mechanism)',be.also||[],'')+
+    row('may also change',be.may_change||[],'warn');
+}
+/* The organs this drug touches, on the same anatomy figure the monitoring view draws, next
+   to what this patient's measurements already show. Three tones, worst first per organ:
+   red, already outside a standard limit in this patient; amber, the drug may change it
+   (label or estimate); teal, the drug acts there (treatment or mechanism). The list beside
+   the figure is the statement; the figure only points at it. Items with no organ in the
+   schema (blood, skin, whole body) are listed, never drawn. */
+const RX_TONE={danger:3,amber:2,teal:1};
+function rxBodyOrgans(p,c){
+  const be=c.body_effects||{},state=((p.bundle.result.patient||{}).body_state)||[];
+  const organs={},loose=[];
+  const add=(id,tone,text,src)=>{const o=organs[id]||(organs[id]={id,tone,lines:[]});
+    if(RX_TONE[tone]>RX_TONE[o.tone])o.tone=tone;o.lines.push({tone,text,src});};
+  state.forEach(f=>add(f.organ,'danger','now: '+f.detail,'this patient\'s measurements'));
+  const fx=(e,tone,verb)=>{const text=verb+' '+e.label+' '+e.arrow,src=(e.sources||[]).join(' · ');
+    if((e.organs||[]).length)e.organs.forEach(id=>add(id,tone,text,src));else loose.push({tone,organ:e.organ,text,src});};
+  (be.may_change||[]).forEach(e=>fx(e,'amber','may change:'));
+  (be.treats||[]).forEach(e=>fx(e,'teal','treats:'));
+  (be.also||[]).forEach(e=>fx(e,'teal','acts on:'));
+  const list=Object.values(organs).sort((a,b)=>RX_TONE[b.tone]-RX_TONE[a.tone]||a.id.localeCompare(b.id));
+  return {list,loose};
+}
+function rxOrganLabel(id){return sentenceCase(String(id).replace(/_/g,' '));}
+function rxBodyHtml(p,c){
+  const {list,loose}=rxBodyOrgans(p,c);
+  if(!list.length&&!loose.length)return '<p class="note">The knowledge files name no organ for this drug.</p>';
+  const row=o=>'<div class="rx-organ '+o.tone+'" data-organ="'+esc(o.id)+'"><b>'+esc(rxOrganLabel(o.id))+'</b>'+
+    o.lines.map(l=>'<span title="'+esc(l.src)+'">'+esc(l.text)+'</span>').join('')+'</div>';
+  return '<div class="rx-body"><div class="rx-figure" id="rxFigure" aria-label="Anatomy figure"></div>'+
+    '<div class="rx-organs">'+list.map(row).join('')+
+    (loose.length?'<div class="rx-organ"><b>Not on the figure</b>'+loose.map(l=>
+      '<span title="'+esc(l.src)+'">'+esc(l.organ)+' · '+esc(l.text)+'</span>').join('')+'</div>':'')+'</div></div>'+
+    '<div class="rx-key"><span><i style="background:#8C1D18"></i>already abnormal in this patient</span>'+
+    '<span><i style="background:#B4822E"></i>drug may change it</span>'+
+    '<span><i style="background:#27645E"></i>drug acts there</span></div>'+
+    '<p class="note" style="margin-top:6px">From the label and the drug knowledge files, not a forecast; '+
+    'hover a line for its source. '+
+    'Organs that sit next to each other in the body model are not marked: being neighbours is not an effect.</p>';
+}
+let _rxAnatomy=null;
+function rxAnatomyAssets(){
+  const json=u=>fetch(u,{headers:{Accept:'application/json'}}).then(r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json();});
+  return _rxAnatomy||(_rxAnatomy=Promise.all([import('/static/js/stream/anatomy.js'),
+    json('/api/model/anatomy'),json('/static/assets/anatomy-motion/organ-layout.json')])
+    .catch(e=>{_rxAnatomy=null;throw e;}));
+}
+function mountRxBody(p,i){
+  const host=$('rxFigure');if(!host)return;
+  const {list}=rxBodyOrgans(p,p.bundle.result.candidates[i]);
+  rxAnatomyAssets().then(([mod,anatomy,layout])=>{
+    if(!host.isConnected)return; // another drug or case was opened meanwhile
+    const rows=[...host.closest('.rx-body').querySelectorAll('.rx-organ[data-organ]')];
+    const fig=mod.buildAnatomy(host,anatomy.organs,layout,id=>rows.forEach(r=>{
+      const on=r.dataset.organ===id;r.classList.toggle('active',on);if(on)r.scrollIntoView({block:'nearest'});}));
+    const marks={};list.forEach(o=>{marks[o.id]={tone:o.tone,text:o.lines.map(l=>l.text).join('; ')};});
+    fig.mark(marks);
+  }).catch(()=>{if(host.isConnected)host.innerHTML='<p class="note">The anatomy figure could not be loaded; the list beside it is complete.</p>';});
 }
 function diseaseCardHtml(dm,openfda){
   if(!dm)return '<p class="note">No disease model was produced for this case.</p>';
@@ -577,6 +648,7 @@ function drugCardsHtml(res,dm,p){
       '<div class="ev-lab">mechanism</div><div class="cite">'+esc(c.mechanism_chain||'—')+'</div>'+
       '<div class="ev-lab">matched targets · '+esc(c.indication_support)+'</div><div class="tag-list">'+
         ((c.matched_targets||[]).map(t=>'<span class="tag">'+esc(t.target)+'</span>').join('')||'—')+'</div>'+
+      bodyEffectsHtml(c)+
       '<div class="ev-lab">dose</div><div class="cite">'+
         (dose.patient_specific_allowed&&dose.verbatim?esc(dose.verbatim)
           :'not shown — '+(res.mechanism_only?'no label loaded':'blocked by the safety gate'))+'</div>'+
@@ -593,16 +665,17 @@ function _reasoningLevel(group){
   if(group==='disease')return 2;
   if(group==='pathology'||group==='symptom')return 3;
   if(group==='target')return 4;
-  return 5; // ranked drug candidates share the final visual level
+  if(group==='effect')return 6; // what a drug may change outside the targets sits past the drugs
+  return 5; // ranked drug candidates share one visual level
 }
 function reasoningLayout(nodes,compact){
-  const levels=[[],[],[],[],[],[]],layout={};
+  const levels=[[],[],[],[],[],[],[]],layout={};
   nodes.forEach(n=>levels[_reasoningLevel(n.group)].push(n));
   levels.forEach(items=>items.sort((a,b)=>String(a.id).localeCompare(String(b.id))));
   if(!compact){
     const levelGap=156,rowGap=64;
     levels.forEach((items,level)=>items.forEach((n,index)=>{
-      layout[n.id]={x:(level-2.5)*levelGap,y:(index-(items.length-1)/2)*rowGap};
+      layout[n.id]={x:(level-(levels.length-1)/2)*levelGap,y:(index-(items.length-1)/2)*rowGap};
     }));
     return layout;
   }
@@ -699,7 +772,9 @@ function buildStages(nodes,edges){
   const drugNodes=nodes.filter(n=>n.group&&n.group.indexOf('drug-')===0);
   const ns={};
   drugNodes.forEach((n,i)=>{ns[n.id]=5+i;});
-  nodes.forEach(n=>{if(!(n.id in ns))ns[n.id]=_reasoningLevel(n.group);});
+  // an effect node appears with the first drug that may cause it
+  edges.forEach(e=>{if(e.from in ns&&String(e.to).indexOf('effect:')===0&&!(e.to in ns))ns[e.to]=ns[e.from];});
+  nodes.forEach(n=>{if(!(n.id in ns))ns[n.id]=Math.min(_reasoningLevel(n.group),4);});
   const last=5+Math.max(0,drugNodes.length-1);
   const stages=[];for(let s=0;s<=last;s++)stages.push({nodes:[],edges:[],cap:'',drug:null});
   nodes.forEach(n=>stages[ns[n.id]].nodes.push(n));

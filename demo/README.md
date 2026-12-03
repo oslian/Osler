@@ -28,6 +28,13 @@ A label entry may list the measured variables it says the drug moves
 out of range in that direction, the drug is at least *caution*. This reads the
 body structure only, never a forecast, a learned state or a model weight.
 
+Each candidate also lists what it does to the body (`body_effects`): what it
+treats, its other mechanism effects, and what it may change (label quotes and
+the unreviewed estimates in `drugs_pkpd.json`, each with its source). The drug
+panel draws these on the monitoring view's anatomy figure next to the patient's
+own out-of-range organs; blood, skin and whole-body effects have no organ in the
+schema and are listed, not drawn.
+
 ---
 
 ## ⚠️ Research-only boundary — read this first

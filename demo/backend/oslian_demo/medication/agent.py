@@ -257,6 +257,7 @@ def build_graph(result: Dict, disease_model: Dict, targets: List[Dict]) -> Dict:
                           "label": "cancels", "dashes": True, "color": "#0D9488"})
 
     # drugs -> the targets they hit, colored by safety decision
+    effect_nodes: set = set()
     for c in result.get("candidates", []):
         did = f"drug:{c['drug']}"
         nodes.append({"id": did, "label": c["drug"], "group": f"drug-{c['safety']['decision']}",
@@ -269,6 +270,15 @@ def build_graph(result: Dict, disease_model: Dict, targets: List[Dict]) -> Dict:
                 hit_any = True
         if not hit_any:  # keep the node connected
             edges.append({"from": did, "to": ind_id, "dashes": True})
+        # what else the drug may change in the body, outside the treatment targets
+        for e in (c.get("body_effects") or {}).get("may_change", []):
+            eid = f"effect:{e['state']}:{e['direction']}"
+            if eid not in effect_nodes:
+                effect_nodes.add(eid)
+                nodes.append({"id": eid, "label": f"{e['label']} {e['arrow']}\n{e['organ']}", "group": "effect",
+                              "title": " · ".join(e["sources"])})
+            edges.append({"from": did, "to": eid, "dashes": True, "color": "#A0741C",
+                          "label": "may raise" if e["direction"] == "high" else "may lower"})
 
     return {"nodes": nodes, "edges": edges}
 
